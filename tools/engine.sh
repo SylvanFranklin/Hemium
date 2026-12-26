@@ -4,6 +4,14 @@ cd "$(dirname "$0")/.."
 root="$PWD"
 workspace="$root/.build/upstream"
 _root_dir="$workspace/helium-macos"
+# Siso's job count does not constrain worker pools spawned by each action.
+# Keep the limits local to this build. JOBS=0 would request automatic sizing.
+jobs="${JOBS:-6}"
+case "$jobs" in
+    [1-6]) ;;
+    *) echo 'JOBS must be between 1 and 6 for a local Hemium build.' >&2; exit 2 ;;
+esac
+export PYTHON_CPU_COUNT=2
 export PATH="$root/.build/venv/bin:$PATH"
 export DEPOT_TOOLS_UPDATE=0
 source "$_root_dir/devutils/shared.sh"
@@ -29,4 +37,4 @@ sync_resource "$workspace/args.gn" "$_out_dir/args.gn"
 gn_gen
 export SISO_PATH="$_siso_path"
 cd "$_src_dir"
-exec nice -n 10 python3 "$_depot_tools_dir/autoninja.py" -C out/Default -j "${JOBS:-12}" chrome
+exec nice -n 10 python3 "$_depot_tools_dir/autoninja.py" -C out/Default -j "$jobs" chrome

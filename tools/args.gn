@@ -1,5 +1,6 @@
 target_cpu="arm64"
 chrome_pgo_phase=0
 use_thin_lto=false
+concurrent_links=1
 is_component_build=false
 enable_sparkle=false
