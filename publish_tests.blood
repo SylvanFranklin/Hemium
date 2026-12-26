@@ -1,0 +1,25 @@
+namespace hemium
+
+test "publish is exclusive on install and swaps complete bundles on upgrade" {
+    provide { std.sys.Host, DarwinBundles } {
+        let temp = std.r#test.TempDir.with_prefix("hemium-install")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let target = temp.join("Hemium.app")?
+        let source = temp.join("staged/Hemium.app")?
+        std.sys.Fs.make_dir_all(source)?
+        std.sys.write_text("$source/first", "v1")?
+        assert publish_bundle(source, target, false)
+        assert !std.sys.Fs.exists(source)?
+        assert std.sys.Fs.exists("$target/first")?
+
+        std.sys.Fs.make_dir_all(source)?
+        std.sys.write_text("$source/second", "v2")?
+        assert !publish_bundle(source, target, false)
+        assert std.sys.Fs.exists("$target/first")?
+        assert publish_bundle(source, target, true)
+        assert std.sys.Fs.exists("$target/second")?
+        assert !std.sys.Fs.exists("$target/first")?
+        assert std.sys.Fs.exists("$source/first")?
+        assert !publish_bundle(source, "$target/Other.app", true)
+    }
+}

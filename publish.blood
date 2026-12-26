@@ -1,0 +1,20 @@
+namespace hemium
+
+// Staging and destination always live on the same macOS volume. A successful
+// exchange leaves the old app in the installer's disposable staging folder.
+priv extern service DarwinBundles {
+    fn rename(from: std.ffi.CStr, to: std.ffi.CStr, flags: u32) -> i32 = "renamex_np"
+}
+
+priv fn publish_bundle(src: str, dest: str, replacing: bool) -> bool needs { DarwinBundles } {
+    if !src.ends_with("/Hemium.app") || !dest.ends_with("/Hemium.app") || src == dest {
+        return false
+    }
+    provide { std.mem.Arena } {
+        let .Ok(from) = try std.ffi.CStr.from_str(src) else { return false }
+        let .Ok(to) = try std.ffi.CStr.from_str(dest) else { return false }
+        let swap: u32 = 2 // RENAME_SWAP
+        let exclusive: u32 = 4 // RENAME_EXCL
+        DarwinBundles.rename(from, to, if replacing { swap } else { exclusive }) == 0
+    }
+}

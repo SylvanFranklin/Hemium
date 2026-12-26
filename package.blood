@@ -5,7 +5,7 @@ Package {
     entry: "hemium.main"
     ffi: Ffi {
         symbols: [
-            "hemium_prepare", "hemium_update_window", "hemium_observe_windows", "objc_getClass", "sel_registerName",
+            "renamex_np", "hemium_prepare", "hemium_update_window", "hemium_observe_windows", "objc_getClass", "sel_registerName",
             "NSNotificationCenter", "defaultCenter", "addObserver:selector:name:object:",
             "NSString", "stringWithUTF8String:", "isKindOfClass:", "standardWindowButton:",
             "isHidden", "setHidden:"

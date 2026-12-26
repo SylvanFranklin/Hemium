@@ -3,7 +3,7 @@
 set -euo pipefail
 source_app="$1"
 destination="$2"
-previous="$(dirname "$source_app")/Previous.app"
+operation=--publish
 check_identity() {
     [ ! -L "$1" ] &&
         [ "$(plutil -extract CFBundleIdentifier raw -o - "$1/Contents/Info.plist")" = dev.sylvan.Hemium ]
@@ -18,9 +18,6 @@ if [ -e "$destination" ] || [ -L "$destination" ]; then
         echo "Close the running copy of $destination before replacing it." >&2
         exit 1
     fi
-    mv "$destination" "$previous"
+    operation=--exchange
 fi
-if ! mv "$source_app" "$destination"; then
-    if [ -d "$previous" ]; then mv "$previous" "$destination"; fi
-    exit 1
-fi
+exec "$(dirname "$0")/../.build/hemium" "$operation" "$source_app" "$destination"
