@@ -106,6 +106,14 @@ class TestBrowser {
     return { targetId, send, evaluate };
   }
 
+  async closeTab({ targetId }) {
+    const { success } = await this.call('Target.closeTarget', { targetId });
+    assert.equal(success, true);
+    // The protocol acknowledges the request before the tab is destroyed.
+    await until('Tab did not close', async () =>
+      !(await this.call('Target.getTargets')).targetInfos.some(t => t.targetId === targetId));
+  }
+
   async close() {
     const timer = setTimeout(() => this.#process.kill('SIGTERM'), 10_000);
     const escalated = setTimeout(() => this.#process.kill('SIGKILL'), 20_000);
@@ -163,6 +171,23 @@ async function extensionList(page) {
   })))`);
 }
 
+async function verifyNewTab(browser) {
+  const page = await browser.tab('chrome://new-tab-page/');
+  try {
+    await until('New Tab did not finish rendering', () => page.evaluate(`
+      document.documentElement.hasAttribute('lazy-loaded') &&
+          !!document.querySelector('ntp-app')?.shadowRoot
+    `));
+    const controls = await page.evaluate(`
+      Array.from(document.querySelector('ntp-app').shadowRoot.querySelectorAll(
+          '#mostVisited, #customizeButtons'), element => element.id)
+    `);
+    assert.deepEqual(controls, [], 'New Tab should start without shortcut or customization buttons');
+  } finally {
+    await browser.closeTab(page);
+  }
+}
+
 async function verifyTabs(browser, origin, lastCount) {
   const page = await browser.tab(origin + '/one');
   const count = () => page.evaluate('Number(document.documentElement.dataset.hemium)');
@@ -191,14 +216,21 @@ async function verifyTabs(browser, origin, lastCount) {
     return value > Math.max(previous + 1, restored) && value;
   });
   await browser.call('Target.activateTarget', { targetId: page.targetId });
-  const { success } = await browser.call('Target.closeTarget', { targetId: page.targetId });
-  assert.equal(success, true);
+  await browser.closeTab(page);
   return finalCount;
 }
 
 async function verify(root, source, livePackages, origin) {
   const directory = join(root, 'Hemium test profile');
+  if (!livePackages) {
+    const diagnostics = join(directory, 'Crashpad');
+    await mkdir(diagnostics, { recursive: true });
+    await writeFile(join(diagnostics, 'marker'), 'preserve');
+  }
   execFileSync(importer, ['--seed', source, directory]);
+  if (!livePackages) {
+    assert.equal(await readFile(join(directory, 'Crashpad', 'marker'), 'utf8'), 'preserve');
+  }
   const preferences = join(directory, 'Default', 'Preferences');
   const seed = await readJson(preferences);
   const selection = seed.hemium.initial_extensions;
@@ -234,10 +266,11 @@ async function verify(root, source, livePackages, origin) {
       assert.equal(new Set(ids).size, expected.length);
       if (first) original = ids;
       else assert.deepEqual(ids, original, 'Extension identifiers changed on restart');
-      if (!livePackages) lastCount = await verifyTabs(browser, origin, lastCount);
       const pages = (await browser.call('Target.getTargets')).targetInfos.filter(t => t.type === 'page');
       assert.ok(pages.length >= 2);
       if (!first) assert.equal(pages.length, 2, 'Restart opened extra extension tabs');
+      await verifyNewTab(browser);
+      if (!livePackages) lastCount = await verifyTabs(browser, origin, lastCount);
     } finally {
       await browser.close();
     }
