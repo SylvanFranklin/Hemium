@@ -24,6 +24,19 @@ test -s "$contents/Resources/Assets.car"
 test -s "$contents/Resources/app.icns"
 # Set the data directory explicitly for Launch Services and helper processes.
 plutil -replace CrProductDirName -string Hemium "$contents/Info.plist"
+# The Blood runtime and the outer executable both target macOS 15.
+plutil -replace LSMinimumSystemVersion -string 15.0 "$contents/Info.plist"
+# Product name substitution also changes author names in these two strings.
+# Keep the product label and attribute the upstream browser to its authors.
+sed -i '' -e '/^NSHumanReadableCopyright = /s/Hemium/Helium/g' \
+    -e '/^CFBundleGetInfoString = /s/Hemium/Helium/2' \
+    "$contents"/Resources/*.lproj/InfoPlist.strings
+credits="$contents/Resources/Hemium"
+mkdir -p "$credits/assets"
+cp LICENSE "$credits/"
+cp assets/NOTICE "$credits/assets/"
+cp "$src/LICENSE" "$credits/LICENSE.chromium"
+cp "$PWD/.build/upstream/helium-macos/LICENSE.ungoogled_chromium" "$credits/"
 cp .build/libHemium.dylib "$contents/Frameworks/"
 rm "$executable"
 xcrun clang -std=c11 -fobjc-arc -O2 -Wall -Wextra -Werror -arch arm64 \
