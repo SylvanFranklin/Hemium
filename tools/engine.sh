@@ -37,4 +37,6 @@ sync_resource "$workspace/args.gn" "$_out_dir/args.gn"
 gn_gen
 export SISO_PATH="$_siso_path"
 cd "$_src_dir"
-exec nice -n 10 python3 "$_depot_tools_dir/autoninja.py" -C out/Default -j "$jobs" chrome
+# With PYTHON_CPU_COUNT=2, autoninja discards a -j value larger than two.
+# Pass Siso its own limit so it never falls back to the host core count.
+exec nice -n 10 python3 "$_depot_tools_dir/autoninja.py" -C out/Default "-local_jobs=$jobs" chrome
