@@ -1,0 +1,126 @@
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -122,6 +122,7 @@
+ #define IDC_TOGGLE_ZEN_MODE_TOP_CHROME_PIN 34091
+ #define IDC_TOGGLE_ZEN_MODE             34092
+ #define IDC_HEMIUM_KEYBOARD_ONLY        34093
++#define IDC_HEMIUM_EXTENSIONS_MENU      34094
+ 
+ // Tab group Commands
+ #define IDC_ADD_NEW_TAB_TO_GROUP      34100
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -73,6 +73,7 @@
+ #include "chrome/browser/ui/chrome_pages.h"
+ #include "chrome/browser/ui/customize_chrome/side_panel_controller.h"
+ #include "chrome/browser/ui/dialogs/browser_dialogs.h"
++#include "chrome/browser/ui/extensions/extensions_container.h"
+ #include "chrome/browser/ui/fullscreen/browser_window_fullscreen_controller.h"
+ #include "chrome/browser/ui/helium/helium_layout_state_controller.h"
+ #include "chrome/browser/ui/lens/lens_overlay_controller.h"
+@@ -1590,6 +1591,11 @@
+       }
+       break;
+     }
++    case IDC_HEMIUM_EXTENSIONS_MENU:
++      if (auto* container = ExtensionsContainer::From(*browser_)) {
++        container->ToggleExtensionsMenu();
++      }
++      break;
+     case IDC_HEMIUM_KEYBOARD_ONLY: {
+       PrefService* pref_service = profile()->GetOriginalProfile()->GetPrefs();
+       pref_service->SetBoolean(
+@@ -2178,6 +2184,8 @@
+   command_updater_->UpdateCommandEnabled(IDC_TOGGLE_ZEN_MODE_TOP_CHROME_PIN,
+                                          false);
+   command_updater_->UpdateCommandEnabled(IDC_HEMIUM_KEYBOARD_ONLY, normal_window);
++  command_updater_->UpdateCommandEnabled(IDC_HEMIUM_EXTENSIONS_MENU,
++                                         normal_window);
+   command_updater_->UpdateCommandEnabled(IDC_TOGGLE_ZEN_MODE, normal_window);
+ #if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
+   command_updater_->UpdateCommandEnabled(IDC_SCHEDULED_RESTART_DIALOG, true);
+--- a/chrome/browser/ui/cocoa/accelerators_cocoa.mm
++++ b/chrome/browser/ui/cocoa/accelerators_cocoa.mm
+@@ -43,6 +43,10 @@
+     {IDC_FIND, ui::EF_COMMAND_DOWN, ui::VKEY_F},
+     {IDC_NEW_INCOGNITO_WINDOW, ui::EF_COMMAND_DOWN | ui::EF_SHIFT_DOWN,
+      ui::VKEY_N},
++    {IDC_HEMIUM_KEYBOARD_ONLY, ui::EF_COMMAND_DOWN | ui::EF_ALT_DOWN,
++     ui::VKEY_K},
++    {IDC_HEMIUM_EXTENSIONS_MENU, ui::EF_COMMAND_DOWN | ui::EF_SHIFT_DOWN,
++     ui::VKEY_E},
+     {IDC_NEW_TAB, ui::EF_COMMAND_DOWN, ui::VKEY_T},
+     {IDC_NEW_WINDOW, ui::EF_COMMAND_DOWN, ui::VKEY_N},
+     {IDC_PASTE, ui::EF_COMMAND_DOWN, ui::VKEY_V},
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -349,14 +349,22 @@
+         .Build();
+   // clang-format on
+   if (!is_pwa) {
+-    NSMenuItem* keyboard_only =
+-        [item.submenu insertItemWithTitle:@"Keyboard-Only Mode"
+-                                   action:@selector(commandDispatch:)
+-                            keyEquivalent:@"k"
+-                                  atIndex:0];
+-    keyboard_only.tag = IDC_HEMIUM_KEYBOARD_ONLY;
+-    keyboard_only.keyEquivalentModifierMask =
+-        NSEventModifierFlagCommand | NSEventModifierFlagOption;
++    auto insert_command = [item](NSInteger index, NSString* title, int tag) {
++      const auto* accelerator =
++          AcceleratorsCocoa::GetInstance()->GetAcceleratorForCommand(tag);
++      KeyEquivalentAndModifierMask* shortcut =
++          GetKeyEquivalentAndModifierMaskFromAccelerator(*accelerator);
++      NSMenuItem* entry =
++          [item.submenu insertItemWithTitle:title
++                                     action:@selector(commandDispatch:)
++                              keyEquivalent:shortcut.keyEquivalent
++                                    atIndex:index];
++      entry.tag = tag;
++      entry.keyEquivalentModifierMask = shortcut.modifierMask;
++    };
++    insert_command(0, @"Keyboard-Only Mode", IDC_HEMIUM_KEYBOARD_ONLY);
++    insert_command(1, @"Extensions Menu", IDC_HEMIUM_EXTENSIONS_MENU);
++    [item.submenu insertItem:[NSMenuItem separatorItem] atIndex:2];
+   }
+   return item;
+ }
+--- a/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
++++ b/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
+@@ -332,6 +332,8 @@
+     case IDC_FORWARD:
+     case IDC_GROUP_TARGET_TAB:
+     case IDC_HOME:
++    case IDC_HEMIUM_KEYBOARD_ONLY:
++    case IDC_HEMIUM_EXTENSIONS_MENU:
+     case IDC_MANAGE_EXTENSIONS:
+     case IDC_MOVE_TAB_TO_NEW_WINDOW:
+     case IDC_MUTE_TARGET_SITE:
+--- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
++++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
+@@ -2366,6 +2366,13 @@
+ }
+ 
+ views::BubbleAnchor ToolbarView::GetDefaultExtensionDialogAnchor() {
++  // The address bar remains visible when both the puzzle piece and the
++  // application menu button are hidden. Anchor keyboard popups there.
++  auto* layout = HeliumLayoutStateController::From(browser_);
++  if (layout && layout->IsKeyboardOnly() && location_bar_view_ &&
++      location_bar_view_->IsDrawn()) {
++    return views::BubbleAnchor(location_bar_view_);
++  }
+   ExtensionsContainerViews* extensions_container =
+       GetExtensionsContainerViews();
+   if (extensions_container && extensions_container->IsVisible()) {
+--- a/chrome/browser/ui/views/extensions/extensions_toolbar_desktop.cc
++++ b/chrome/browser/ui/views/extensions/extensions_toolbar_desktop.cc
+@@ -1358,6 +1358,9 @@
+ 
+ views::BubbleAnchor ExtensionsToolbarDesktop::GetReferenceButtonForPopup(
+     const extensions::ExtensionId& action_id) {
++  if (!IsDrawn()) {
++    return ToolbarButtonProvider::From(browser_)->GetDefaultExtensionDialogAnchor();
++  }
+   ToolbarActionView* view = GetViewForId(action_id);
+   return view ? view->GetReferenceButtonForPopup()
+               : GetExtensionsButtonAnchor();
