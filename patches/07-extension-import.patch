@@ -1,0 +1,152 @@
+--- a/chrome/browser/extensions/extension_service.cc
++++ b/chrome/browser/extensions/extension_service.cc
+@@ -52,6 +52,7 @@
+ #include "chrome/browser/extensions/install_verifier_factory.h"
+ #include "chrome/browser/extensions/installed_loader.h"
+ #include "chrome/browser/extensions/profile_util.h"
++#include "chrome/browser/importer/extensions_import_helpers.h"
+ #include "chrome/browser/extensions/sync/extension_sync_service.h"
+ #include "chrome/browser/extensions/updater/chrome_extension_downloader_factory.h"
+ #include "chrome/browser/extensions/updater/extension_updater.h"
+@@ -407,6 +408,17 @@
+   delayed_install_manager_->FinishInstallationsDelayedByShutdown();
+   SetReadyAndNotifyListeners();
+ 
++  // Only the first browser launch after Blood has seeded a new profile
++  // requests an import. A later edit to Preferences cannot trigger it.
++  if (load_command_line_extensions &&
++      command_line_->HasSwitch("hemium-import") &&
++      profile_->IsRegularProfile() && !profile_->IsOffTheRecord()) {
++    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
++        FROM_HERE,
++        base::BindOnce(&extensions_import::InstallHemiumExtensions,
++                       profile_->GetWeakPtr()));
++  }
++
+   extension_registrar_->UninstallMigratedExtensions(
+       kObsoleteComponentExtensionIds);
+ 
+--- a/chrome/browser/importer/extensions_import_helpers.h
++++ b/chrome/browser/importer/extensions_import_helpers.h
+@@ -20,6 +20,9 @@
+ class Profile;
+ 
+ namespace extensions_import {
++
++// Consume the one-time selection in a newly created Hemium profile.
++void InstallHemiumExtensions(base::WeakPtr<Profile> profile);
+ 
+ struct ImportingExtension {
+   ImportingExtension();
+--- a/chrome/browser/importer/extensions_import_helpers.cc
++++ b/chrome/browser/importer/extensions_import_helpers.cc
+@@ -17,8 +17,12 @@
+ #include "base/files/file_util.h"
+ #include "base/task/sequenced_task_runner.h"
+ #include "chrome/common/importer/chrome_importer_utils.h"
++#include "chrome/browser/extensions/extension_util.h"
+ #include "chrome/browser/extensions/webstore_install_with_prompt.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/common/pref_names.h"
++#include "components/crx_file/id_util.h"
++#include "components/prefs/pref_service.h"
+ #include "components/value_store/value_store.h"
+ #include "components/value_store/value_store_factory.h"
+ #include "components/value_store/value_store_factory_impl.h"
+@@ -26,6 +30,7 @@
+ #include "extensions/browser/extension_file_task_runner.h"
+ #include "extensions/browser/extension_registrar.h"
+ #include "extensions/browser/extension_registry.h"
++#include "extensions/browser/unpacked_installer.h"
+ #include "extensions/common/constants.h"
+ 
+ namespace extensions_import {
+@@ -52,6 +57,88 @@
+   }
+   bool ShouldShowPostInstallUI() const override { return false; }
+ };
++
++namespace {
++
++void InstallLocalPackage(Profile* profile, const std::string& id,
++                         bool files, bool incognito) {
++  PrefService* preferences = profile->GetPrefs();
++  if (preferences->IsManagedPreference(prefs::kExtensionsUIDeveloperMode) &&
++      !preferences->GetBoolean(prefs::kExtensionsUIDeveloperMode)) {
++    return;
++  }
++
++  // Use the same persistent, policy-checked loader as "Load unpacked".
++  // Never accept a path from a preference or change an installed extension.
++  if (extensions::ExtensionRegistry::Get(profile)->GetInstalledExtension(id)) {
++    return;
++  }
++  preferences->SetBoolean(prefs::kExtensionsUIDeveloperMode, true);
++  auto installer = extensions::UnpackedInstaller::Create(profile);
++  installer->set_allow_file_access(files);
++  installer->set_allow_incognito_access(incognito);
++  installer->Load(profile->GetPath().AppendASCII("Hemium Extensions")
++                     .AppendASCII(id));
++}
++
++void OnStorePackageInstalled(base::WeakPtr<Profile> profile, std::string id,
++                             bool files, bool incognito, bool success,
++                             const std::string& error,
++                             extensions::webstore_install::Result result) {
++  if (!profile || profile->ShutdownStarted()) {
++    return;
++  }
++  if (success) {
++    if (files) {
++      extensions::util::SetAllowFileAccess(id, profile.get(), true);
++    }
++    if (incognito) {
++      extensions::util::SetIsIncognitoEnabled(id, profile.get(), true);
++    }
++  } else if (result == extensions::webstore_install::WEBSTORE_REQUEST_ERROR) {
++    // Use the selected local snapshot only if the store was unreachable.
++    // Never retry a policy, blocklist, manifest or verification failure.
++    InstallLocalPackage(profile.get(), id, files, incognito);
++  }
++}
++
++}  // namespace
++
++void InstallHemiumExtensions(base::WeakPtr<Profile> profile) {
++  if (!profile || profile->ShutdownStarted()) {
++    return;
++  }
++
++  PrefService* preferences = profile->GetPrefs();
++  auto requests = preferences->GetList(prefs::kHemiumInitialExtensions).Clone();
++  preferences->ClearPref(prefs::kHemiumInitialExtensions);
++  for (const auto& record : requests) {
++    const auto* request = record.GetIfDict();
++    if (!request) {
++      continue;
++    }
++
++    const auto* id = request->FindString("id");
++    if (!id || !crx_file::id_util::IdIsValid(*id) ||
++        extensions::ExtensionRegistry::Get(profile.get())
++            ->GetInstalledExtension(*id)) {
++      continue;
++    }
++    const bool files = request->FindBool("files").value_or(false);
++    const bool incognito = request->FindBool("incognito").value_or(false);
++    if (!request->FindBool("store").value_or(false)) {
++      InstallLocalPackage(profile.get(), *id, files, incognito);
++      continue;
++    }
++
++    // Helium's own importer verifies and registers Web Store packages so the
++    // regular extension updater can maintain them after the first launch.
++    auto installer = base::MakeRefCounted<WebstoreInstallerForImporting>(
++        *id, profile.get(), gfx::NativeWindow(),
++        base::BindOnce(&OnStorePackageInstalled, profile, *id, files, incognito));
++    installer->BeginInstall();
++  }
++}
+ 
+ base::expected<std::vector<ImportingExtension>, bool> GetExtensionsList(
+     const base::FilePath& source_profile,

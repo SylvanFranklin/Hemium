@@ -26,18 +26,20 @@ static bool uses_default_profile(int argc, char **argv) {
 }
 
 int main(int argc, char **argv) {
-    if ((uses_default_profile(argc, argv) && !hemium_prepare()) ||
-        !hemium_observe_windows()) {
+    const int status = uses_default_profile(argc, argv) ? hemium_prepare() : 0;
+    if (status < 0 || blood_last_trap_code() || !hemium_observe_windows()) {
         fputs("Hemium could not start. Check your profile and the Blood runtime.\n", stderr);
         return EXIT_FAILURE;
     }
 
     // Put the switch before any end-of-options delimiter or URLs supplied by
     // Launch Services. Helium uses it to reclaim the caption button bounds.
-    char **args = calloc((size_t)argc + 2, sizeof(*args));
+    const int added = status == 1 ? 2 : 1;
+    char **args = calloc((size_t)argc + added + 1, sizeof(*args));
     if (!args) return EXIT_FAILURE;
     args[0] = argv[0];
     args[1] = "--hide-window-buttons";
-    memcpy(args + 2, argv + 1, (size_t)(argc - 1) * sizeof(*args));
-    exit(ChromeMain(argc + 1, args));
+    if (status == 1) args[2] = "--hemium-import";
+    memcpy(args + 1 + added, argv + 1, (size_t)(argc - 1) * sizeof(*args));
+    exit(ChromeMain(argc + added, args));
 }

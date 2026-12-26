@@ -44,25 +44,31 @@ priv fn seed(src: str, dest: str) -> bool needs { std.sys.Fs }
     }?
 }
 
-priv fn initialize(src: str, dest: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
-    let _ = seed(src, dest) catch {
+priv fn initialize(src: str, dest: str) -> Option<bool> needs { std.sys.Fs, std.sys.Stdio } {
+    let created = seed(src, dest) catch {
         std.sys.IoError { path, .. } => {
             std.sys.Stdio.eprintln("Hemium could not initialize its profile at $path.")
-            return false
+            return .None
         }
         std.json.Bad { .. } => {
             std.sys.Stdio.eprintln("Hemium found invalid JSON in the source profile.")
-            return false
+            return .None
         }
     }
-    true
+    .Some(created)
 }
 
+// The native entry point only asks Chromium to import extensions when this
+// invocation has just atomically published a new profile.
 @export("hemium_prepare")
-pub fn prepare() -> bool {
+pub fn prepare() -> i32 {
     provide { std.sys.Host } {
-        let .Some(home) = std.sys.home_dir() else { return false }
+        let .Some(home) = std.sys.home_dir() else { return -1 }
         let support = "$home/Library/Application Support"
-        initialize("$support/net.imput.helium", "$support/Hemium")
+        match initialize("$support/net.imput.helium", "$support/Hemium") {
+            .Some(true) => 1
+            .Some(false) => 0
+            .None => -1
+        }
     }
 }
