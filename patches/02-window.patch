@@ -1,0 +1,14 @@
+--- a/chrome/browser/ui/views/frame/browser_frame_view_mac.mm
++++ b/chrome/browser/ui/views/frame/browser_frame_view_mac.mm
+@@ -389,8 +389,9 @@
+ }
+ 
+ bool BrowserFrameViewMac::ShouldUseHeliumFullscreenWindowControls() const {
+-  const auto* browser_view = GetBrowserView();
+-  return browser_view->GetIsNormalType() && browser_view->IsFullscreen();
++  // The browser starts with --hide-window-buttons. Do not recreate the
++  // controls in the toolbar when macOS switches to full screen.
++  return false;
+ }
+ 
+ void BrowserFrameViewMac::UpdateHeliumFullscreenWindowControls() {

@@ -1,0 +1,67 @@
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -121,6 +121,7 @@
+ #define IDC_CTRL_S_SHORTCUT             34090
+ #define IDC_TOGGLE_ZEN_MODE_TOP_CHROME_PIN 34091
+ #define IDC_TOGGLE_ZEN_MODE             34092
++#define IDC_HEMIUM_KEYBOARD_ONLY        34093
+ 
+ // Tab group Commands
+ #define IDC_ADD_NEW_TAB_TO_GROUP      34100
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -1590,6 +1590,13 @@
+       }
+       break;
+     }
++    case IDC_HEMIUM_KEYBOARD_ONLY: {
++      PrefService* pref_service = profile()->GetOriginalProfile()->GetPrefs();
++      pref_service->SetBoolean(
++          prefs::kHemiumKeyboardOnly,
++          !pref_service->GetBoolean(prefs::kHemiumKeyboardOnly));
++      break;
++    }
+     case IDC_TOGGLE_ZEN_MODE: {
+       PrefService* pref_service = profile()->GetPrefs();
+       pref_service->SetBoolean(
+@@ -2170,6 +2177,7 @@
+   command_updater_->UpdateCommandEnabled(IDC_HELIUM_SERVICES_OPEN, true);
+   command_updater_->UpdateCommandEnabled(IDC_TOGGLE_ZEN_MODE_TOP_CHROME_PIN,
+                                          false);
++  command_updater_->UpdateCommandEnabled(IDC_HEMIUM_KEYBOARD_ONLY, normal_window);
+   command_updater_->UpdateCommandEnabled(IDC_TOGGLE_ZEN_MODE, normal_window);
+ #if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
+   command_updater_->UpdateCommandEnabled(IDC_SCHEDULED_RESTART_DIALOG, true);
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -348,6 +348,16 @@
+         })
+         .Build();
+   // clang-format on
++  if (!is_pwa) {
++    NSMenuItem* keyboard_only =
++        [item.submenu insertItemWithTitle:@"Keyboard-Only Mode"
++                                   action:@selector(commandDispatch:)
++                            keyEquivalent:@"k"
++                                  atIndex:0];
++    keyboard_only.tag = IDC_HEMIUM_KEYBOARD_ONLY;
++    keyboard_only.keyEquivalentModifierMask =
++        NSEventModifierFlagCommand | NSEventModifierFlagOption;
++  }
+   return item;
+ }
+ 
+--- a/chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.cc
++++ b/chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.cc
+@@ -179,8 +179,9 @@
+     return true;
+   }
+ 
+-  return layout_controller->IsClassicLayout() ||
+-         layout_controller->IsCompactLayout();
++  return !layout_controller->IsKeyboardOnly() &&
++         (layout_controller->IsClassicLayout() ||
++          layout_controller->IsCompactLayout());
+ }
+ 
+ // Returns whether `new_tab_button` fits in a tab strip region that is

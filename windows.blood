@@ -17,31 +17,9 @@ priv extern service AppKit {
     @objc_block("repeatable") fn block(f: Object -> ()) -> objc.ObjcBlock<fn(Object) -> ()>
     @objc("object") fn sender(notification: Object) -> Object
     @objc("isKindOfClass:") fn instance(obj: Object, cls: objc.ObjcClass) -> bool
-    @objc("styleMask") fn style(window: Object) -> u64
-    @objc("standardWindowButton:") fn button(window: Object, kind: u64) -> Object
+    @objc("standardWindowButton:") fn button(window: Object, kind: u64) -> Option<Object>
     @objc("isHidden") fn hidden(view: Object) -> bool
     @objc("setHidden:") fn hide(view: Object, hidden: bool)
-    @objc("contentView") fn content(window: Object) -> Object
-    @objc("subviews") fn children(view: Object) -> Object
-    @objc("count") fn count(array: Object) -> u64
-    @objc("objectAtIndex:") fn at(array: Object, index: u64) -> Object
-}
-
-priv fn hide(view: Object) needs { AppKit } {
-    if view.raw != 0 && !AppKit.hidden(view) {
-        AppKit.hide(view, true)
-    }
-}
-
-// Helium creates a second group of controls hosted *inside* its full-screen
-// toolbar. Hide the individual buttons so the toolbar can still reveal itself.
-priv fn hide_hosted(view: Object, group: objc.ObjcClass) needs { AppKit } {
-    let children = AppKit.children(view)
-    let is_group = AppKit.instance(view, group)
-    for i in 0..AppKit.count(children) {
-        let child = AppKit.at(children, i)
-        if is_group { hide(child) } else { hide_hosted(child, group) }
-    }
 }
 
 priv fn update(window: Object) needs { AppKit, objc.Runtime } {
@@ -50,11 +28,8 @@ priv fn update(window: Object) needs { AppKit, objc.Runtime } {
     // NSWindowButton.closeButton, miniaturizeButton, zoomButton. Leave the
     // style mask alone so standard actions, resizing and shortcuts still work.
     for i in 0..3 {
-        hide(AppKit.button(window, i))
-    }
-    if (AppKit.style(window) & (1 << 14)) != 0 {
-        if objc.Runtime.get_class(c"HeliumFullscreenWindowControls") is .Some(group) {
-            hide_hosted(AppKit.content(window), group)
+        if AppKit.button(window, i) is .Some(button) && !AppKit.hidden(button) {
+            AppKit.hide(button, true)
         }
     }
 }

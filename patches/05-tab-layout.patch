@@ -1,0 +1,226 @@
+--- a/chrome/browser/ui/views/frame/immersive_mode_controller_mac.mm
++++ b/chrome/browser/ui/views/frame/immersive_mode_controller_mac.mm
+@@ -240,24 +240,8 @@
+ 
+ // LINT.IfChange(MacTabStripInsets)
+ gfx::Insets ImmersiveModeControllerMac::GetTabStripRegionViewInsets() {
+-  // TODO(crbug.com/40892148): Get this dynamically. Unfortunately the
+-  // values in BrowserFrameViewMac::GetCaptionButtonInsets don't
+-  // account for a window with an NSToolbar. (This is now done for
+-  // the Mac browser frame view, but not yet here.)
+-  int right_left_inset = 0;
+-  if (@available(macOS 26, *)) {
+-    right_left_inset = 74;
+-  } else {
+-    right_left_inset = 66;
+-  }
+-
+-  // Without this +1 top inset the tabs sit 1px too high. I assume this is
+-  // because in fullscreen there is no resize handle.
+-  return browser_view_->browser_widget()
+-                 ->GetFrameView()
+-                 ->CaptionButtonsOnLeadingEdge()
+-             ? gfx::Insets::TLBR(1, right_left_inset, 0, 0)
+-             : gfx::Insets::TLBR(1, 0, 0, right_left_inset);
++  // Keep the fullscreen vertical alignment without reserving caption width.
++  return gfx::Insets::TLBR(1, 0, 0, 0);
+ }
+ // LINT.ThenChange(//chrome/browser/ui/views/frame/browser_frame_view_mac.mm:MacTabStripInsets)
+ 
+--- a/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
++++ b/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
+@@ -379,6 +379,10 @@
+     default:
+       result->set_toggle_state = false;
+       break;
++    case IDC_HEMIUM_KEYBOARD_ONLY:
++      result->new_toggle_state =
++          browser->GetProfile()->GetPrefs()->GetBoolean(prefs::kHemiumKeyboardOnly);
++      break;
+     case IDC_SHOW_BOOKMARK_BAR: {
+       PrefService* prefs = browser->GetProfile()->GetPrefs();
+       result->new_toggle_state =
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -1807,8 +1807,10 @@
+     horizontal_tab_strip_region_view_->DestroyLayer();
+   }
+ 
++  horizontal_tab_strip_region_view_->InvalidateLayout();
+   if (toolbar_) {
+     toolbar_->UpdateToolbarLayout();
++    toolbar_->InvalidateLayout();
+   }
+ 
+   zen_mode_.UpdateState();
+--- a/chrome/browser/ui/views/tabs/BUILD.gn
++++ b/chrome/browser/ui/views/tabs/BUILD.gn
+@@ -305,6 +305,7 @@
+     "//chrome/browser/ui:ui_features",
+     "//chrome/browser/ui:view_ids",
+     "//chrome/browser/ui/browser_window",
++    "//chrome/browser/ui/helium:helium_layout_state_controller",
+     "//chrome/browser/ui/tab_contents",
+     "//chrome/browser/ui/tabs",
+     "//chrome/browser/ui/tabs/alert:tab_alert",
+--- a/chrome/browser/ui/views/tabs/tab.h
++++ b/chrome/browser/ui/views/tabs/tab.h
+@@ -381,6 +381,8 @@
+   std::optional<performance_manager::freezing::FreezingVote>
+       focus_mode_freezing_vote_;
+ 
++  bool keyboard_only_ = false;
++  base::CallbackListSubscription keyboard_subscription_;
+   base::CallbackListSubscription paint_as_active_subscription_;
+ 
+   base::CallbackListSubscription root_name_changed_subscription_;
+--- a/chrome/browser/ui/views/tabs/tab.cc
++++ b/chrome/browser/ui/views/tabs/tab.cc
+@@ -29,6 +29,7 @@
+ #include "chrome/browser/ui/browser_element_identifiers.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/helium/helium_layout_state_controller.h"
+ #include "chrome/browser/ui/layout_constants.h"
+ #include "chrome/browser/ui/tab_contents/core_tab_helper.h"
+ #include "chrome/browser/ui/tabs/alert/tab_alert_controller.h"
+@@ -384,6 +385,17 @@
+ 
+   bool should_create_underline = false;
+   if (browser_window_interface) {
++    if (auto* layout = HeliumLayoutStateController::From(browser_window_interface)) {
++      keyboard_only_ = layout->IsKeyboardOnly();
++      keyboard_subscription_ = layout->RegisterOnStateChanged(base::BindRepeating(
++          [](Tab* tab, HeliumLayoutStateController* state) {
++            if (tab->keyboard_only_ != state->IsKeyboardOnly()) {
++              tab->keyboard_only_ = state->IsKeyboardOnly();
++              tab->InvalidateLayout();
++            }
++          },
++          base::Unretained(this)));
++    }
+     Profile* profile = browser_window_interface->GetProfile();
+     should_create_underline =
+         (base::FeatureList::IsEnabled(features::kGlicMultitabUnderlines) &&
+@@ -1406,7 +1418,9 @@
+   const bool should_show_close_button =
+       !IsLockedForOnTask(controller_->GetBrowserWindowInterface());
+ #else
+-  const bool should_show_close_button = !base::CommandLine::ForCurrentProcess()->HasSwitch("hide-tab-close-buttons");
++  const bool should_show_close_button =
++      !keyboard_only_ && !base::CommandLine::ForCurrentProcess()->HasSwitch(
++                             "hide-tab-close-buttons");
+ #endif  // BUILDFLAG(IS_CHROMEOS)
+ 
+   if (IsActive()) {
+--- a/chrome/browser/ui/views/tabs/common/tab_view.h
++++ b/chrome/browser/ui/views/tabs/common/tab_view.h
+@@ -239,6 +239,8 @@
+   base::CallbackListSubscription node_destroyed_subscription_;
+   base::CallbackListSubscription tab_state_changed_subscription_;
+   base::CallbackListSubscription collapsed_state_changed_subscription_;
++  bool keyboard_only_ = false;
++  base::CallbackListSubscription keyboard_subscription_;
+   base::CallbackListSubscription paint_as_active_subscription_;
+   base::CallbackListSubscription ax_name_changed_subscription_;
+   base::CallbackListSubscription tab_data_changed_subscription_;
+--- a/chrome/browser/ui/views/tabs/common/tab_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_view.cc
+@@ -20,6 +20,7 @@
+ #include "chrome/browser/themes/theme_properties.h"
+ #include "chrome/browser/ui/browser_element_identifiers.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/helium/helium_layout_state_controller.h"
+ #include "chrome/browser/ui/layout_constants.h"
+ #include "chrome/browser/ui/tab_contents/core_tab_helper.h"
+ #include "chrome/browser/ui/tabs/alert/tab_alert_controller.h"
+@@ -350,6 +351,17 @@
+ 
+   bool should_create_underline = false;
+   if (browser_window) {
++    if (auto* layout = HeliumLayoutStateController::From(browser_window)) {
++      keyboard_only_ = layout->IsKeyboardOnly();
++      keyboard_subscription_ = layout->RegisterOnStateChanged(base::BindRepeating(
++          [](TabView* tab, HeliumLayoutStateController* state) {
++            if (tab->keyboard_only_ != state->IsKeyboardOnly()) {
++              tab->keyboard_only_ = state->IsKeyboardOnly();
++              tab->InvalidateLayout();
++            }
++          },
++          base::Unretained(this)));
++    }
+     Profile* profile = browser_window->GetProfile();
+     should_create_underline =
+         (glic::GlicEnabling::IsProfileEligible(profile) ||
+--- a/chrome/browser/ui/views/tabs/common/tab_view_horizontal_layout.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_view_horizontal_layout.cc
+@@ -302,6 +302,7 @@
+         (TabView().close_button_ && TabView().close_button_->HasFocus()));
+ 
+   bool should_show_close_button =
++      !TabView().keyboard_only_ &&
+       !base::CommandLine::ForCurrentProcess()->HasSwitch(
+           "hide-tab-close-buttons");
+ #if BUILDFLAG(IS_CHROMEOS)
+--- a/chrome/browser/ui/views/tabs/common/tab_view_vertical_layout.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_view_vertical_layout.cc
+@@ -175,7 +175,8 @@
+       return false;
+     }
+ 
+-    if (base::CommandLine::ForCurrentProcess()->HasSwitch("hide-tab-close-buttons")) {
++    if (TabView().keyboard_only_ ||
++        base::CommandLine::ForCurrentProcess()->HasSwitch("hide-tab-close-buttons")) {
+       return false;
+     }
+ 
+--- a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_bottom_container.h
++++ b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_bottom_container.h
+@@ -46,6 +46,7 @@
+ 
+   raw_ptr<BrowserWindowInterface> browser_ = nullptr;
+   raw_ptr<VerticalNewTabButton> new_tab_button_ = nullptr;
++  base::CallbackListSubscription keyboard_subscription_;
+   base::CallbackListSubscription collapsed_state_change_subscription_;
+   base::CallbackListSubscription new_tab_button_pressed_subscription_;
+ 
+--- a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_bottom_container.cc
++++ b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_bottom_container.cc
+@@ -6,6 +6,7 @@
+ 
+ #include "base/functional/bind.h"
+ #include "chrome/browser/ui/browser_element_identifiers.h"
++#include "chrome/browser/ui/helium/helium_layout_state_controller.h"
+ #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/browser/ui/views/tabs/vertical/vertical_new_tab_button.h"
+@@ -34,6 +35,16 @@
+           record_new_tab_button_pressed);
+ 
+   new_tab_button_ = AddChildView(std::move(new_tab_button));
++
++  if (auto* layout = HeliumLayoutStateController::From(browser)) {
++    SetVisible(!layout->IsKeyboardOnly());
++    keyboard_subscription_ = layout->RegisterOnStateChanged(base::BindRepeating(
++        [](VerticalTabStripBottomContainer* container,
++           HeliumLayoutStateController* state) {
++          container->SetVisible(!state->IsKeyboardOnly());
++        },
++        base::Unretained(this)));
++  }
+ 
+   OnCollapseStateChanged(state_controller->GetCollapseState());
+   collapsed_state_change_subscription_ =
+--- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
++++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
+@@ -953,7 +953,9 @@
+   gfx::Rect tab_strip_draggable_bounds = tab_strip_view()->GetBoundsInScreen();
+   tab_strip_draggable_bounds.set_height(
+       GetBoundsInScreen().bottom() -
+-      bottom_button_container_->GetMinimumSize().height() -
++      (bottom_button_container_->GetVisible()
++           ? bottom_button_container_->GetMinimumSize().height()
++           : 0) -
+       GetLayoutConstant(
+           LayoutConstant::kVerticalTabStripUncollapsedVerticalPadding) -
+       tab_strip_draggable_bounds.y());

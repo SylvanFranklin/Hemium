@@ -1,0 +1,58 @@
+--- a/chrome/common/pref_names.h
++++ b/chrome/common/pref_names.h
+@@ -526,6 +526,12 @@
+ // A boolean pref set to true if vertical tabs should be on the right side.
+ inline constexpr char kHeliumVerticalRightAligned[] =
+     "helium.browser.vertical_right_aligned";
++
++// Hemium keeps the user's regular button preferences under this switch.
++inline constexpr char kHemiumKeyboardOnly[] = "hemium.keyboard_only";
++
++// Extension packages selected by Blood for a new profile's first launch.
++inline constexpr char kHemiumInitialExtensions[] = "hemium.initial_extensions";
+ 
+ // A boolean pref set to true if zen mode is enabled.
+ inline constexpr char kHeliumZenMode[] = "helium.browser.zen_mode";
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -138,6 +138,8 @@
+ 
+   registry->RegisterBooleanPref(prefs::kShowZoomIndicator, true);
+ 
++  registry->RegisterBooleanPref(prefs::kHemiumKeyboardOnly, true);
++  registry->RegisterListPref(prefs::kHemiumInitialExtensions);
+   registry->RegisterBooleanPref(prefs::kHeliumRoundedFrame, true);
+ 
+   registry->RegisterBooleanPref(prefs::kHeliumNativeFrameMaterials, false);
+--- a/chrome/browser/ui/helium/helium_layout_state_controller.h
++++ b/chrome/browser/ui/helium/helium_layout_state_controller.h
+@@ -39,6 +39,7 @@
+   bool IsCompactLayout() const;
+   bool IsVerticalLayout() const;
+   bool IsDynamicLayout() const;
++  bool IsKeyboardOnly() const;
+   bool IsZenModeEnabled() const;
+ 
+   void SetBrowserLayout(HeliumLayoutType layout);
+--- a/chrome/browser/ui/helium/helium_layout_state_controller.cc
++++ b/chrome/browser/ui/helium/helium_layout_state_controller.cc
+@@ -22,7 +22,7 @@
+   pref_change_registrar_.Init(pref_service_);
+ 
+   pref_change_registrar_.AddMultiple(
+-      {prefs::kHeliumLayout, prefs::kHeliumZenMode},
++      {prefs::kHeliumLayout, prefs::kHeliumZenMode, prefs::kHemiumKeyboardOnly},
+       base::BindRepeating(&HeliumLayoutStateController::NotifyStateChanged,
+                           base::Unretained(this)));
+ }
+@@ -49,6 +49,10 @@
+ 
+ bool HeliumLayoutStateController::IsDynamicLayout() const {
+   return GetBrowserLayout() == HeliumLayoutType::kDynamic;
++}
++
++bool HeliumLayoutStateController::IsKeyboardOnly() const {
++  return pref_service_->GetBoolean(prefs::kHemiumKeyboardOnly);
+ }
+ 
+ bool HeliumLayoutStateController::IsZenModeEnabled() const {

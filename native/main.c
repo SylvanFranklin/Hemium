@@ -1,0 +1,43 @@
+// Chromium's outer macOS application entry point. Child processes still use
+// the original helper entry point built and signed with the framework.
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "hemium.h"
+
+extern void AperitifCheckInitialized(void);
+extern int ChromeMain(int, char **);
+
+__attribute__((constructor)) static void check_aperitif(void) {
+    AperitifCheckInitialized();
+}
+
+static bool uses_default_profile(int argc, char **argv) {
+    const char option[] = "--user-data-dir";
+    for (int i = 1; i < argc; ++i) {
+        if (!strcmp(argv[i], "--")) break;
+        if (!strcmp(argv[i], option) ||
+            !strncmp(argv[i], "--user-data-dir=", sizeof option)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+int main(int argc, char **argv) {
+    if ((uses_default_profile(argc, argv) && !hemium_prepare()) ||
+        !hemium_observe_windows()) {
+        fputs("Hemium could not start. Check your profile and the Blood runtime.\n", stderr);
+        return EXIT_FAILURE;
+    }
+
+    // Put the switch before any end-of-options delimiter or URLs supplied by
+    // Launch Services. Helium uses it to reclaim the caption button bounds.
+    char **args = calloc((size_t)argc + 2, sizeof(*args));
+    if (!args) return EXIT_FAILURE;
+    args[0] = argv[0];
+    args[1] = "--hide-window-buttons";
+    memcpy(args + 2, argv + 1, (size_t)(argc - 1) * sizeof(*args));
+    exit(ChromeMain(argc + 1, args));
+}

@@ -9,8 +9,7 @@ Package {
             "hemium_prepare", "hemium_observe_windows",
             "NSNotificationCenter", "defaultCenter", "NSString", "stringWithUTF8String:",
             "addObserverForName:object:queue:usingBlock:", "_Block_copy", "object",
-            "isKindOfClass:", "styleMask", "standardWindowButton:", "isHidden", "setHidden:",
-            "contentView", "subviews", "count", "objectAtIndex:"
+            "isKindOfClass:", "standardWindowButton:", "isHidden", "setHidden:"
         ]
         macos: Link { frameworks: ["AppKit"] }
     }
