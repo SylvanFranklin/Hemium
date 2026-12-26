@@ -98,7 +98,21 @@
      case IDC_MUTE_TARGET_SITE:
 --- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
 +++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
-@@ -2366,6 +2366,13 @@
+@@ -1861,6 +1861,13 @@
+ }
+ 
+ void ToolbarView::ChildVisibilityChanged(views::View* child) {
++  // Extensions and navigation can request visibility independently of the
++  // layout manager. Re-apply keyboard mode even when the preferred size and
++  // the requested visibility of an ignored control have not changed.
++  if (child->GetVisible() &&
++      child->GetProperty(views::kViewIgnoredByLayoutKey)) {
++    InvalidateLayout();
++  }
+   if (child == home_) {
+     if (!home_->GetVisible() && show_home_button_.GetValue()) {
+       base::UmaHistogramBoolean("Toolbar.Overflow.HomeButton", true);
+@@ -2366,6 +2373,13 @@
  }
  
  views::BubbleAnchor ToolbarView::GetDefaultExtensionDialogAnchor() {
