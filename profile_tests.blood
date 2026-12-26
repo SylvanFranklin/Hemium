@@ -160,6 +160,7 @@ test "only presentation, extension and shortcut settings are projected" {
         {"helium":{"browser":{"layout":0,"private_url":"no","show_back_button":false},
                    "services":{"user_consented":true,"private_token":"no"}},
          "browser":{"theme":{"color_scheme2":2}},
+         "ntp":{"shortcust_visible":false,"custom_links_visible":false,"custom_links":[{}]},
          "extensions":{"commands":{"mac:Alt+Shift+D":{}},"settings":{"one":{}}},
          "session":{},"credentials":{},"history":{}}
         """)?
@@ -170,6 +171,8 @@ test "only presentation, extension and shortcut settings are projected" {
     assert browser.opt_field("private_url")?.is_none()
     assert prefs.field("helium")?.field("services")?.opt_field("private_token")?.is_none()
     assert prefs.field("extensions")?.opt_field("commands")?.is_some()
+    assert !prefs.field("ntp")?.field("shortcust_visible")?.as_bool()?
+    assert prefs.field("ntp")?.opt_field("custom_links")?.is_none()
     assert prefs.field("extensions")?.opt_field("settings")?.is_none()
     for key in ["session", "credentials", "history"] {
         assert prefs.opt_field(key)?.is_none()

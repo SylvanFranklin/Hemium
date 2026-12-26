@@ -1,0 +1,75 @@
+--- a/chrome/browser/ui/webui/new_tab_page/new_tab_page.mojom
++++ b/chrome/browser/ui/webui/new_tab_page/new_tab_page.mojom
+@@ -45,6 +45,8 @@
+ 
+ // A generic theme.
+ struct Theme {
++  // Suppress the shortcut tiles and customization button in Hemium.
++  bool keyboard_only;
+   skia.mojom.SkColor text_color;
+   skia.mojom.SkColor background_color;
+   // True if user color mode is baseline.
+--- a/chrome/browser/ui/webui/new_tab_page/new_tab_page_handler.cc
++++ b/chrome/browser/ui/webui/new_tab_page/new_tab_page_handler.cc
+@@ -510,6 +510,10 @@
+ 
+   pref_change_registrar_.Init(profile_->GetPrefs());
+   pref_change_registrar_.Add(
++      prefs::kHemiumKeyboardOnly,
++      base::BindRepeating(&NewTabPageHandler::OnThemeChanged,
++                          base::Unretained(this)));
++  pref_change_registrar_.Add(
+       prefs::kNtpModulesVisible,
+       base::BindRepeating(&NewTabPageHandler::UpdateDisabledModules,
+                           base::Unretained(this)));
+@@ -1152,9 +1156,12 @@
+ }
+ 
+ void NewTabPageHandler::OnThemeChanged() {
+-  page_->SetTheme(MakeTheme(web_contents_->GetColorProvider(), theme_provider_,
+-                            theme_service_, ntp_custom_background_service_,
+-                            web_contents_));
++  auto theme = MakeTheme(web_contents_->GetColorProvider(), theme_provider_,
++                         theme_service_, ntp_custom_background_service_,
++                         web_contents_);
++  theme->keyboard_only =
++      profile_->GetPrefs()->GetBoolean(prefs::kHemiumKeyboardOnly);
++  page_->SetTheme(std::move(theme));
+ }
+ 
+ void NewTabPageHandler::OnCustomBackgroundImageUpdated() {
+--- a/chrome/browser/resources/new_tab_page/app.ts
++++ b/chrome/browser/resources/new_tab_page/app.ts
+@@ -395,8 +395,7 @@
+       loadTimeData.getBoolean('logoEnabled');
+   protected accessor oneGoogleBarEnabled_: boolean =
+       loadTimeData.getBoolean('oneGoogleBarEnabled');
+-  protected accessor shortcutsEnabled_: boolean =
+-      loadTimeData.getBoolean('shortcutsEnabled');
++  protected accessor shortcutsEnabled_: boolean = false;
+   protected accessor shortcutsReorderEnabled_: boolean =
+       loadTimeData.getBoolean('ntpShortcutsReorderEnabled');
+   protected accessor modulesEnabled_: boolean =
+@@ -453,8 +452,7 @@
+       loadTimeData.getBoolean('energyEffectAnimationEnabled');
+   protected accessor energyEffectVariant_: string =
+       loadTimeData.getString('energyEffectVariant');
+-  protected accessor showCustomizeButton_: boolean =
+-      loadTimeData.getBoolean('showCustomizeButton');
++  protected accessor showCustomizeButton_: boolean = false;
+   private contextMenuAnimationLimitingEnabled_: boolean =
+       loadTimeData.getBoolean('contextMenuAnimationLimitingEnabled');
+   protected accessor searchboxCallbackRouter_: SearchboxPageCallbackRouter;
+@@ -556,6 +554,12 @@
+             this.onThemeLoaded_(theme);
+           }
+           performance.measure('theme-set');
++          // Keep the page clear until the first theme arrives, then respond
++          // to mode changes without reloading an open New Tab page.
++          this.shortcutsEnabled_ = !theme.keyboardOnly &&
++              loadTimeData.getBoolean('shortcutsEnabled');
++          this.showCustomizeButton_ = !theme.keyboardOnly &&
++              loadTimeData.getBoolean('showCustomizeButton');
+           this.theme_ = theme;
+         });
+     this.setCustomizeChromeSidePanelVisibilityListener_ =

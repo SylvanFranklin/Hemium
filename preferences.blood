@@ -54,6 +54,14 @@ priv fn preferences(source: std.json.DocNode, installs: Vec<Install>) -> str fai
     if source.get("tab_search") is .Some(search) {
         prefs.push("tab_search", selected(search, ["pinned_to_tabstrip"]))
     }
+    if source.get("ntp") is .Some(ntp) {
+        // The spelling "shortcust_visible" is Chromium's persisted key.
+        // Carry over presentation choices without copying any visited URLs.
+        prefs.push("ntp", selected(ntp, [
+            "shortcust_visible", "custom_links_visible", "shortcuts_auto_removal_disabled",
+            "personal_shortcuts_visible", "enterprise_shortcuts_visible",
+        ]))
+    }
     let hemium = std.json.object()
     hemium.push("keyboard_only", .Bool(true))
     if !installs.is_empty() {
