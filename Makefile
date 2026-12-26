@@ -6,7 +6,7 @@ SOURCES := $(filter-out %_tests.blood,$(wildcard *.blood)) package.blood package
 ICONS := $(shell find assets/AppIcon.icon -type f) assets/Hemium.png
 
 .NOTPARALLEL:
-.PHONY: all app engine prepare install run check test smoke icons blood
+.PHONY: all app engine prepare install run check test smoke icons blood guide
 all: app
 
 prepare: $(WORK)/ready
@@ -53,3 +53,8 @@ $(OUT)/window-test: tests/window.m native/main.m $(OUT)/libHemium.dylib
 
 smoke: app
 	node tests/browser.mjs
+
+guide: $(OUT)/Hemium-guide.pdf
+$(OUT)/Hemium-guide.pdf: README.typ assets/Hemium.png
+	@mkdir -p $(OUT)
+	typst compile README.typ $@
