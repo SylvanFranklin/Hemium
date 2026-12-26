@@ -19,11 +19,11 @@ priv fn extension_id(id: str) -> bool {
 }
 
 priv fn enabled(item: std.json.DocNode) -> bool {
+    if item.get("state") is .Some(state) && state.as_u64() != .Some(1) { return false }
     if item.get("disable_reasons") is .Some(reasons) {
         if reasons.is_array() { return reasons.len() == 0 }
         return reasons.as_u64() == .Some(0)
     }
-    if item.get("state") is .Some(state) { return state.as_u64() == .Some(1) }
     true
 }
 
@@ -36,7 +36,9 @@ priv fn extension_path(profile: str, id: str, item: std.json.DocNode, store: boo
     let .Some(value) = item.get("path") else { return .None }
     let .Some(path) = value.as_str() else { return .None }
     if !store {
-        if !path.starts_with("/") || path == "/" { return .None }
+        if !std.path.is_abs(path) || path == "/" || std.path.normalize(path) != path {
+            return .None
+        }
         return .Some(path)
     }
     let parts = path.split("/")
@@ -46,12 +48,22 @@ priv fn extension_path(profile: str, id: str, item: std.json.DocNode, store: boo
     .Some("$profile/Extensions/$path")
 }
 
+// Never follow a symlink into a different package, or start copying a tree
+// that contains the staging directory (including a symlinked ancestor).
+priv fn can_copy(src: str, dest: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(src)? || std.sys.Fs.lstat(src)?.kind != .Dir { return false }
+    let root = std.path.resolve(src)?
+    let target = std.path.resolve(dest)?
+    root != "/" && root != target && !target.starts_with("$root/")
+}
+
 priv fn copy_tree(src: str, dest: str, settings: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
     if std.sys.Fs.lstat(src)?.kind != .Dir { fail std.sys.io(.Invalid, src) }
     std.sys.Fs.make_dir_all(dest)?
     for entry in std.sys.Fs.list(src)? {
         let name = entry.name
-        if settings && (name == "LOCK" || name == "LOG" || name == "LOG.old") { continue }
+        if name.starts_with(".") { continue }
+        if settings && (name == "LOCK" || name == "LOG" || name.starts_with("LOG.old")) { continue }
         if !settings && (name == "_metadata" || name == "Cached Theme.pak") { continue }
         match entry.kind {
             .Dir => copy_tree("$src/$name", "$dest/$name", settings)?
@@ -72,7 +84,7 @@ priv fn copy_settings(src: str, dest: str, id: str) needs { std.sys.Fs } fails {
     if !eligible.contains(id) { return }
     for dir in ["Local Extension Settings", "Sync Extension Settings"] {
         let folder = "$src/$dir/$id"
-        if std.sys.Fs.exists(folder)? {
+        if can_copy(folder, dest)? {
             copy_tree(folder, "$dest/$dir/$id", true)?
         }
     }
@@ -99,7 +111,9 @@ priv fn addons(src: str, dest: str, registry: std.json.DocNode) -> Vec<Install>
         if location != 1 && location != 4 { continue }
         let store = location == 1 && flag(item, "from_webstore")
         let .Some(folder) = extension_path(src, id, item, location == 1) else { continue }
-        if !std.sys.Fs.exists("$folder/manifest.json")? { continue }
+        if !can_copy(folder, dest)? { continue }
+        let manifest = "$folder/manifest.json"
+        if !std.sys.Fs.exists(manifest)? || std.sys.Fs.lstat(manifest)?.kind != .File { continue }
         copy_tree(folder, "$dest/Hemium Extensions/$id", false)?
         copy_settings(src, dest, id)?
         installs.push(Install {
@@ -128,15 +142,16 @@ priv fn host_for_import(doc: std.json.DocNode, installs: Vec<Install>) -> bool {
 priv fn copy_hosts(src: str, dest: str, installs: Vec<Install>) needs { std.sys.Fs }
     fails { std.sys.IoError } {
     let folder = "$src/NativeMessagingHosts"
-    if installs.is_empty() || !std.sys.Fs.exists(folder)? { return }
+    if installs.is_empty() || !can_copy(folder, dest)? { return }
     for file in std.sys.Fs.list(folder)? {
         if file.kind != .File || !file.name.ends_with(".json") { continue }
         let path = "$folder/${file.name}"
-        let data = std.sys.Fs.read(path)?
-        let .Ok(doc) = try std.json.Doc.parse_bytes(data) else { continue }
+        let data = std.sys.Fs.read_regular_bounded_nofollow(path, 1048576)?
+        let bytes = std.bytes.Bytes.into_vec(move data)
+        let .Ok(doc) = try std.json.Doc.parse_bytes(bytes) else { continue }
         if host_for_import(doc.root(), installs) {
             std.sys.Fs.make_dir_all("$dest/NativeMessagingHosts")?
-            std.sys.Fs.write("$dest/NativeMessagingHosts/${file.name}", data)?
+            std.sys.Fs.write("$dest/NativeMessagingHosts/${file.name}", bytes)?
         }
     }
 }

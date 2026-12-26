@@ -16,7 +16,16 @@ priv fn preferences(source: std.json.DocNode, installs: Vec<Install>) -> str fai
     helium.push("completed_onboarding", .Bool(true))
     if source.get("helium") is .Some(h) {
         if h.get("browser") is .Some(browser) {
-            helium.push("browser", browser.to_value())
+            helium.push("browser", selected(browser, [
+                "centered_location_bar", "custom_accelerators", "layout", "minimal_location_bar",
+                "mru_tab_cycling", "native_frame_materials", "new_tab_next_to_active",
+                "persistent_pins", "rounded_frame", "shift_right_click_context_menu",
+                "show_avatar_button", "show_back_button", "show_dynamic_new_tab_button",
+                "show_extensions_button", "show_media_button", "show_menu_button",
+                "show_progress_bar", "show_reload_button", "show_vertical_tabs_collapse_button",
+                "show_zoom_indicator", "ui_density", "vertical_right_aligned", "zen_mode",
+                "zen_mode_sidebar_pinned", "zen_mode_top_chrome_pinned",
+            ]))
         }
         if h.get("services") is .Some(services) {
             helium.push("services", selected(services, [

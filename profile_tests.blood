@@ -59,3 +59,119 @@ test "window hooks leave non-browser processes alone" {
     assert !observe_windows()
     assert !update_window(0)
 }
+
+test "a missing Helium profile creates a working keyboard-only profile" {
+    provide { std.sys.MemFs } {
+        assert seed("/Missing", "/Hemium")?
+        let bytes = std.sys.Fs.read("/Hemium/Default/Preferences")?
+        let prefs = std.json.Cursor.new(bytes)
+        assert prefs.field("helium")?.field("completed_onboarding")?.as_bool()?
+        let options = prefs.field("hemium")?
+        assert options.field("keyboard_only")?.as_bool()?
+        assert options.opt_field("initial_extensions")?.is_none()
+        assert std.sys.Fs.exists("/Hemium/First Run")?
+    }
+}
+
+test "a bad source file cannot publish a half-written profile and a retry works" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/Source/Default")?
+        std.sys.write_text("/Source/Default/Preferences", "{")?
+        let result: Option<bool> = try seed("/Source", "/Target")
+        assert result.is_none()
+        assert !std.sys.Fs.exists("/Target")?
+        for entry in std.sys.Fs.list("/")? {
+            assert !entry.name.starts_with("Target.init-")
+        }
+        std.sys.write_text("/Source/Default/Preferences", "{}")?
+        assert seed("/Source", "/Target")?
+    }
+}
+
+test "legacy disabled states and limited site permissions never become broad grants" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/Source/Default")?
+        std.sys.Fs.make_dir_all("/Addon")?
+        std.sys.write_text("/Addon/manifest.json", "{}")?
+        std.sys.write_text("/Source/Default/Secure Preferences", """
+            {"extensions":{"settings":{
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa":{"path":"/Addon","location":4,"state":0,"disable_reasons":[]},
+                "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb":{"path":"/Addon","location":4,"withholding_permissions":true},
+                "cccccccccccccccccccccccccccccccc":{"path":"/Addon","location":4,"disable_reasons":1},
+                "dddddddddddddddddddddddddddddddd":{"path":"/Addon","location":4,"state":1,"newAllowFileAccess":true}
+            }}}
+            """)?
+        assert seed("/Source", "/Target")?
+        let bytes = std.sys.Fs.read("/Target/Default/Preferences")?
+        let addon = std.json.Cursor.new(bytes).field("hemium")?.field("initial_extensions")?
+        let installs = addon.decode<Vec<Install>>()?
+        assert installs.len() == 1
+        assert installs[0] == Install {
+            id: "dddddddddddddddddddddddddddddddd", store: false, files: true, incognito: false,
+        }
+    }
+}
+
+test "profile names and local extension paths cannot traverse parent directories" {
+    for name in ["../private", "Profile 1/..", "Profile -1", "Profile ", "Profile 4/Other"] {
+        let state = std.json.Doc.parse("{\"profile\":{\"last_used\":\"$name\"}}")?
+        assert profile_name(state.root()) == "Default"
+    }
+    let id = "abcdefghijklmnopabcdefghijklmnop"
+    for path in ["/", "relative", "/Users/../private", "/app/./extensions"] {
+        let record = std.json.Doc.parse("{\"path\":\"$path\"}")?
+        assert extension_path("Root", id, record.root(), false).is_none()
+    }
+}
+
+test "local snapshots ignore linked files, hidden metadata, theme caches and the destination" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("hemium-import")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = temp.path()
+        let addon = temp.join("Addon")?
+        let output = temp.join("Output")?
+        std.sys.Fs.make_dir_all("$addon/.git")?
+        std.sys.Fs.make_dir_all("$addon/_locales/en")?
+        std.sys.Fs.make_dir_all(output)?
+        std.sys.write_text("$root/unrelated", "do not copy")?
+        std.sys.write_text("$addon/.git/config", "ignored")?
+        std.sys.write_text("$addon/Cached Theme.pak", "ignored")?
+        std.sys.write_text("$addon/manifest.json", "{}")?
+        std.sys.write_text("$addon/_locales/en/messages.json", "{}")?
+        std.sys.Fs.symlink("$root/unrelated", "$addon/link")?
+        std.sys.Fs.symlink(root, "$addon/loop")?
+        std.sys.Fs.symlink(addon, "$root/Alias")?
+        assert !can_copy(root, output)?
+        assert !can_copy(output, output)?
+        assert !can_copy("$root/Alias", output)?
+        assert can_copy(addon, output)?
+        copy_tree(addon, output, false)?
+        assert std.sys.Fs.exists("$output/manifest.json")?
+        assert std.sys.Fs.exists("$output/_locales/en/messages.json")?
+        for path in [".git", "link", "loop", "Cached Theme.pak"] {
+            assert !std.sys.Fs.exists("$output/$path")?
+        }
+    }
+}
+
+test "only presentation, extension and shortcut settings are projected" {
+    let source = std.json.Doc.parse("""
+        {"helium":{"browser":{"layout":0,"private_url":"no","show_back_button":false},
+                   "services":{"user_consented":true,"private_token":"no"}},
+         "browser":{"theme":{"color_scheme2":2}},
+         "extensions":{"commands":{"mac:Alt+Shift+D":{}},"settings":{"one":{}}},
+         "session":{},"credentials":{},"history":{}}
+        """)?
+    let bytes = std.bytes.of_str(preferences(source.root(), [])?)
+    let prefs = std.json.Cursor.new(bytes)
+    let browser = prefs.field("helium")?.field("browser")?
+    assert !browser.field("show_back_button")?.as_bool()?
+    assert browser.opt_field("private_url")?.is_none()
+    assert prefs.field("helium")?.field("services")?.opt_field("private_token")?.is_none()
+    assert prefs.field("extensions")?.opt_field("commands")?.is_some()
+    assert prefs.field("extensions")?.opt_field("settings")?.is_none()
+    for key in ["session", "credentials", "history"] {
+        assert prefs.opt_field(key)?.is_none()
+    }
+}
