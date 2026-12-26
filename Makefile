@@ -3,7 +3,7 @@ OUT := .build
 WORK := $(OUT)/upstream
 BUNDLE := $(OUT)/Hemium.app
 SOURCES := $(filter-out %_tests.blood,$(wildcard *.blood)) package.blood package.lock
-ICONS := $(shell find assets/AppIcon.icon -type f) assets/legacy.png
+ICONS := $(shell find assets/AppIcon.icon -type f) assets/Hemium.png
 
 .NOTPARALLEL:
 .PHONY: all app engine prepare install run check test smoke icons blood

@@ -50,7 +50,7 @@ sed -i '' "s/r'Helium'/r'Hemium'/" "$_main_repo/utils/name_substitution_utils.py
 sed -i '' '/^def replacement_sanity()/,/^def parse_args()/s/Helium/Hemium/g' \
     "$_main_repo/utils/name_substitution.py"
 branding="$_main_repo/resources/branding"
-cp assets/legacy.png "$branding/app_icon/raw.png"
+cp assets/Hemium.png "$branding/app_icon/raw.png"
 sed -i '' 's/#3450D1/#870829/' "$branding/product_logo.svg"
 sed -i '' 's/0x34, 0x50, 0xD1/0x87, 0x08, 0x29/' "$branding/product_logo_color.icon"
 if [ -e "$_src_dir" ]; then

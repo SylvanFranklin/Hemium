@@ -29,6 +29,13 @@ for name in Assets.car app.icns; do
     sync_resource "$root/.build/icons/$name" "$_src_dir/chrome/app/theme/chromium/mac/$name"
 done
 
+while read -r icon target; do
+    case "$icon" in
+        generated/product_icon/*.png)
+            sync_resource "$root/.build/icons/$icon" "$_src_dir/$target" ;;
+    esac
+done < "$_main_repo/resources/helium_resources.txt"
+
 # Use a monolithic release framework. Avoid LTO, debug symbols, and remote
 # builds so a clean Chromium build fits on a single developer laptop.
 mkdir -p "$_out_dir"
