@@ -16,6 +16,10 @@ export PATH="$root/.build/venv/bin:$PATH"
 export DEPOT_TOOLS_UPDATE=0
 source "$_root_dir/devutils/shared.sh"
 
+if pgrep -x siso > /dev/null; then
+    echo 'A Siso build is already active. Wait for it before building Hemium.' >&2
+    exit 1
+fi
 "$root/tools/overlay.sh" "$_src_dir" "$workspace/pristine"
 
 sync_resource() {
@@ -35,6 +39,14 @@ mkdir -p "$_out_dir"
 } >"$workspace/args.gn"
 sync_resource "$workspace/args.gn" "$_out_dir/args.gn"
 gn_gen
+# Confirm the generated commands, including when rebuilding from a cache.
+if ! awk '/blink.*generate_bindings.py .*--web_idl_database/ {
+    found = 1
+    if ($0 !~ / --single_process /) invalid = 1
+} END { exit (!found || invalid) }' "$_out_dir/toolchain.ninja"; then
+    echo 'Blink bindings must run in single-process mode.' >&2
+    exit 1
+fi
 export SISO_PATH="$_siso_path"
 cd "$_src_dir"
 # With PYTHON_CPU_COUNT=2, autoninja discards a -j value larger than two.

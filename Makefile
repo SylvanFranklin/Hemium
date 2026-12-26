@@ -12,14 +12,14 @@ all: app
 prepare: $(WORK)/ready
 $(WORK)/ready: tools/archives.sha256
 	@mkdir -p $(OUT)
-	@tools/prepare.sh
+	@lockf -t 0 $(OUT)/engine.lock tools/prepare.sh
 
 icons: $(OUT)/icons/Assets.car
 $(OUT)/icons/Assets.car: tools/icons.sh $(ICONS)
 	@tools/icons.sh
 
 engine: prepare icons
-	@tools/engine.sh
+	@lockf -t 0 $(OUT)/engine.lock tools/engine.sh
 
 blood: $(OUT)/libHemium.dylib $(OUT)/hemium
 $(OUT)/libHemium.dylib: $(SOURCES)
