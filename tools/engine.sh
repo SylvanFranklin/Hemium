@@ -54,6 +54,12 @@ if ! awk '/blink.*generate_bindings.py .*--web_idl_database/ {
     echo 'Blink bindings must run in single-process mode.' >&2
     exit 1
 fi
+if ! awk '/^pool build_toolchain_link_pool$/ {
+    if ((getline) > 0 && $1 == "depth" && $2 == "=" && $3 == "1") valid = 1
+} END { exit !valid }' "$_out_dir/build.ninja"; then
+    echo 'This local build requires a single link job.' >&2
+    exit 1
+fi
 export SISO_PATH="$_siso_path"
 cd "$_src_dir"
 # With PYTHON_CPU_COUNT=2, autoninja discards a -j value larger than two.
