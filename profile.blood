@@ -33,19 +33,53 @@ priv fn populate(src: str, staging: str) needs { std.sys.Fs }
     std.sys.write_text("$staging/First Run", "")?
 }
 
-// Chromium creates its own profile locks once it starts. Before that, serialize
-// first launches and publish a complete directory with a single rename.
+// Chromium may initialize Crashpad at its default path even when an explicit
+// --user-data-dir points elsewhere. A lone diagnostics directory is not a
+// browser profile. Never merge settings into any other existing directory.
+priv fn only_crashpad(dest: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Fs.lstat(dest)?.kind != .Dir { return false }
+    let entries = std.sys.Fs.list(dest)?
+    entries.len() == 1 && entries[0].name == "Crashpad" && entries[0].kind == .Dir
+}
+
+priv fn publish_alongside_crashpad(staging: str, dest: str) needs { std.sys.Fs }
+    fails { std.sys.IoError } {
+    if !only_crashpad(dest)? { fail std.sys.io(.Invalid, dest) }
+    let hosts = std.sys.Fs.exists("$staging/NativeMessagingHosts")?
+    std.sys.Fs.rename("$staging/First Run", "$dest/First Run")?
+    errdefer { let _ = try std.sys.Fs.rename("$dest/First Run", "$staging/First Run") }
+    if hosts {
+        std.sys.Fs.rename("$staging/NativeMessagingHosts", "$dest/NativeMessagingHosts")?
+    }
+    errdefer {
+        if hosts {
+            let _ = try std.sys.Fs.rename("$dest/NativeMessagingHosts", "$staging/NativeMessagingHosts")
+        }
+    }
+    // Publish Default last. Never move or open any Crashpad files.
+    std.sys.Fs.rename("$staging/Default", "$dest/Default")?
+}
+
+// Chromium creates its own profile locks once it starts. Serialize first
+// launches until the new profile has been published.
 priv fn seed(src: str, dest: str) -> bool needs { std.sys.Fs }
     fails { std.sys.IoError, std.json.Bad } {
-    if std.sys.Fs.exists(dest)? { return false }
+    if std.sys.Fs.exists(dest)? && !only_crashpad(dest)? { return false }
     std.sys.Fs.with_lock("$dest.init.lock", .Exclusive) {
-        if std.sys.Fs.exists(dest)? { return false }
+        let diagnostics = std.sys.Fs.exists(dest)?
+        if diagnostics && !only_crashpad(dest)? { return false }
         let (pid, nonce) = std.sys.Fs.temp_seed(dest)
         let staging = "$dest.init-$pid-$nonce"
         std.sys.Fs.create_dir_mode(staging, 448)?
-        errdefer { let _ = try std.sys.Fs.remove_tree(staging) }
+        // A full rename consumes staging. A partial failure or a launch
+        // alongside Crashpad leaves it for this cleanup.
+        defer { let _ = try std.sys.Fs.remove_tree(staging) }
         populate(src, staging)?
-        std.sys.Fs.rename(staging, dest)?
+        if diagnostics {
+            publish_alongside_crashpad(staging, dest)?
+        } else {
+            std.sys.Fs.rename(staging, dest)?
+        }
         true
     }?
 }

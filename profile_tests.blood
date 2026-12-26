@@ -175,3 +175,39 @@ test "only presentation, extension and shortcut settings are projected" {
         assert prefs.opt_field(key)?.is_none()
     }
 }
+
+test "an explicit test launch may leave a Crashpad folder before the first real profile" {
+    provide { std.sys.MemFs } {
+        let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        std.sys.Fs.make_dir_all("/Target/Crashpad")?
+        std.sys.write_text("/Target/Crashpad/settings.dat", "preserve")?
+        std.sys.Fs.make_dir_all("/Source/Default")?
+        std.sys.Fs.make_dir_all("/Source/NativeMessagingHosts")?
+        std.sys.Fs.make_dir_all("/Example")?
+        std.sys.write_text("/Example/manifest.json", "{}")?
+        std.sys.write_text("/Source/Default/Secure Preferences", """
+            {"extensions":{"settings":{"$id":{"location":4,"path":"/Example"}}}}
+            """)?
+        std.sys.write_text("/Source/NativeMessagingHosts/host.json",
+            "{\"allowed_origins\":[\"chrome-extension://$id/\"]}")?
+        assert seed("/Source", "/Target")?
+        assert std.sys.Fs.exists("/Target/First Run")?
+        assert std.sys.Fs.exists("/Target/Default/Preferences")?
+        assert std.sys.Fs.exists("/Target/NativeMessagingHosts/host.json")?
+        assert std.sys.Fs.exists("/Target/Default/Hemium Extensions/$id/manifest.json")?
+        assert std.sys.Fs.read_text("/Target/Crashpad/settings.dat")? == "preserve"
+        assert !seed("/Source", "/Target")?
+    }
+}
+
+test "neither empty directories nor partial profiles are import targets" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/Target")?
+        assert !seed("/Missing", "/Target")?
+        std.sys.Fs.make_dir_all("/Target/Crashpad")?
+        std.sys.write_text("/Target/Local State", "{}")?
+        assert !seed("/Missing", "/Target")?
+        assert !std.sys.Fs.exists("/Target/Default")?
+        assert std.sys.Fs.read_text("/Target/Local State")? == "{}"
+    }
+}
