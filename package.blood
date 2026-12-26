@@ -3,13 +3,12 @@ Package {
     version: "0.1.0"
     toolchain: "0.0.22"
     entry: "hemium.main"
-    deps: [Dep { name: "objc", source: .Blood, allow_ffi: true }]
     ffi: Ffi {
         symbols: [
-            "hemium_prepare", "hemium_observe_windows",
-            "NSNotificationCenter", "defaultCenter", "NSString", "stringWithUTF8String:",
-            "addObserverForName:object:queue:usingBlock:", "_Block_copy", "object",
-            "isKindOfClass:", "standardWindowButton:", "isHidden", "setHidden:"
+            "hemium_prepare", "hemium_update_window", "hemium_observe_windows", "objc_getClass", "sel_registerName",
+            "NSNotificationCenter", "defaultCenter", "addObserver:selector:name:object:",
+            "NSString", "stringWithUTF8String:", "isKindOfClass:", "standardWindowButton:",
+            "isHidden", "setHidden:"
         ]
         macos: Link { frameworks: ["AppKit"] }
     }

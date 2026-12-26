@@ -1,5 +1,7 @@
 // Chromium's outer macOS application entry point. Child processes still use
 // the original helper entry point built and signed with the framework.
+#import <Foundation/Foundation.h>
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,6 +14,16 @@ extern int ChromeMain(int, char **);
 __attribute__((constructor)) static void check_aperitif(void) {
     AperitifCheckInitialized();
 }
+
+// AppKit needs an Objective-C target for the selectors registered by Blood.
+@interface HemiumWindowObserver : NSObject
+@end
+
+@implementation HemiumWindowObserver
++ (void)windowChanged:(NSNotification *)note {
+    hemium_update_window((uintptr_t)(__bridge void *)note.object);
+}
+@end
 
 static bool uses_default_profile(int argc, char **argv) {
     const char option[] = "--user-data-dir";
@@ -27,9 +39,11 @@ static bool uses_default_profile(int argc, char **argv) {
 
 int main(int argc, char **argv) {
     const int status = uses_default_profile(argc, argv) ? hemium_prepare() : 0;
-    if (status < 0 || blood_last_trap_code() || !hemium_observe_windows()) {
-        fputs("Hemium could not start. Check your profile and the Blood runtime.\n", stderr);
-        return EXIT_FAILURE;
+    @autoreleasepool {
+        if (status < 0 || blood_last_trap_code() || !hemium_observe_windows()) {
+            fputs("Hemium could not start. Check your profile and the Blood runtime.\n", stderr);
+            return EXIT_FAILURE;
+        }
     }
 
     // Put the switch before any end-of-options delimiter or URLs supplied by

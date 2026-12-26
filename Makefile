@@ -1,11 +1,11 @@
 BLOOD ?= blood
 OUT := .build
 WORK := $(OUT)/upstream
-CHROME := $(WORK)/helium-macos/build/src
 BUNDLE := $(OUT)/Hemium.app
 SOURCES := $(filter-out %_tests.blood,$(wildcard *.blood)) package.blood package.lock
 ICONS := $(shell find assets/AppIcon.icon -type f) assets/legacy.png
 
+.NOTPARALLEL:
 .PHONY: all app engine prepare install run check test smoke icons blood
 all: app
 
@@ -40,11 +40,16 @@ run: app
 	open "$(BUNDLE)"
 
 check:
-	$(BLOOD) check hemium
-	$(BLOOD) lint hemium
+	$(BLOOD) check
+	$(BLOOD) lint
 
-test:
+test: $(OUT)/window-test
 	$(BLOOD) test
+	$(OUT)/window-test "--user-data-dir=temporary profile" -- "https://example.invalid/?a=1"
+
+$(OUT)/window-test: tests/window.m native/main.m $(OUT)/libHemium.dylib
+	xcrun clang -std=c11 -fobjc-arc -Wall -Wextra -Werror -I$(OUT) $^ \
+	    -framework AppKit -Wl,-rpath,@executable_path -o $@
 
 smoke: app
 	node tests/browser.mjs

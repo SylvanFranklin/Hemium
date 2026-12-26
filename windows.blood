@@ -1,57 +1,58 @@
 namespace hemium
 
-// All objects are borrowed for the duration of a synchronous AppKit notification.
-// No window, button, or view pointer is retained across callbacks.
+// AppKit lends a window for the duration of the notification. No object
+// pointers survive the callback and no observer runs in a Chromium helper.
 @repr(transparent)
 @derive(Copy)
 priv struct Object { priv raw: u64 }
 
 priv extern service AppKit {
-    @objc_class("NSNotificationCenter") fn center_class() -> objc.ObjcClass
-    @objc("defaultCenter") fn center(cls: objc.ObjcClass) -> Object
-    @objc_class("NSString") fn string_class() -> objc.ObjcClass
-    @objc("stringWithUTF8String:") fn string(cls: objc.ObjcClass, name: std.ffi.CStr) -> Object
-    @objc("addObserverForName:object:queue:usingBlock:")
-    fn observe(center: Object, name: Object, sender: Option<Object>, queue: Option<Object>,
-               callback: objc.ObjcBlock<fn(Object) -> ()>) -> Object
-    @objc_block("repeatable") fn block(f: Object -> ()) -> objc.ObjcBlock<fn(Object) -> ()>
-    @objc("object") fn sender(notification: Object) -> Object
-    @objc("isKindOfClass:") fn instance(obj: Object, cls: objc.ObjcClass) -> bool
+    fn get_class(name: std.ffi.CStr) -> Option<Object> = "objc_getClass"
+    fn selector(name: std.ffi.CStr) -> Object = "sel_registerName"
+    @objc_class("NSNotificationCenter") fn center_class() -> Object
+    @objc("defaultCenter") fn center(cls: Object) -> Object
+    @objc_class("NSString") fn string_class() -> Object
+    @objc("stringWithUTF8String:") fn string(cls: Object, name: std.ffi.CStr) -> Object
+    @objc("addObserver:selector:name:object:")
+    fn observe(center: Object, observer: Object, sel: Object, name: Object, sender: Option<Object>)
+    @objc("isKindOfClass:") fn instance(obj: Object, cls: Object) -> bool
     @objc("standardWindowButton:") fn button(window: Object, kind: u64) -> Option<Object>
     @objc("isHidden") fn hidden(view: Object) -> bool
     @objc("setHidden:") fn hide(view: Object, hidden: bool)
 }
 
-priv fn update(window: Object) needs { AppKit, objc.Runtime } {
-    let .Some(browser) = objc.Runtime.get_class(c"BrowserNativeWidgetWindow") else { return }
-    if !AppKit.instance(window, browser) { return }
-    // NSWindowButton.closeButton, miniaturizeButton, zoomButton. Leave the
-    // style mask alone so standard actions, resizing and shortcuts still work.
-    for i in 0..3 {
-        if AppKit.button(window, i) is .Some(button) && !AppKit.hidden(button) {
-            AppKit.hide(button, true)
+@export("hemium_update_window")
+pub fn update_window(raw: u64) -> bool {
+    if raw == 0 { return false }
+    provide { AppKit } {
+        let window = Object { raw }
+        let .Some(browser) = AppKit.get_class(c"BrowserNativeWidgetWindow") else { return false }
+        if !AppKit.instance(window, browser) { return false }
+        // Only the three title bar buttons. Keep the window's style mask and
+        // normal close, minimize, zoom, resize and full-screen actions.
+        for i in 0..3 {
+            if AppKit.button(window, i) is .Some(button) && !AppKit.hidden(button) {
+                AppKit.hide(button, true)
+            }
         }
     }
+    true
 }
 
-priv fn observe(name: std.ffi.CStr, callback: objc.ObjcBlock<fn(Object) -> ()>) needs { AppKit } {
-    let event = AppKit.string(AppKit.string_class(), name)
-    let _ = AppKit.observe(AppKit.center(AppKit.center_class()), event, .None, .None, callback)
-}
-
+// A class method makes the Objective-C target live exactly as long as the
+// application. These notifications run synchronously on the AppKit thread.
 @export("hemium_observe_windows")
 pub fn observe_windows() -> bool {
-    provide { AppKit, objc.BlockSys, objc.DarwinBlockRuntime, objc.Runtime, objc.DarwinAutoreleasePool } {
-        objc.with_autorelease_pool() {
-            // The center copies this block and owns the observers for the lifetime
-            // of the browser process. A nil queue runs inside the posting event.
-            let callback = AppKit.block() { note => update(AppKit.sender(note)) }
-            defer objc.block_release(move callback)
-            observe(c"NSWindowDidResizeNotification", callback)
-            observe(c"NSWindowDidUpdateNotification", callback)
-            observe(c"NSWindowDidBecomeKeyNotification", callback)
-            observe(c"NSWindowDidEnterFullScreenNotification", callback)
-            observe(c"NSWindowDidExitFullScreenNotification", callback)
+    provide { AppKit } {
+        let .Some(observer) = AppKit.get_class(c"HemiumWindowObserver") else { return false }
+        let callback = AppKit.selector(c"windowChanged:")
+        let center = AppKit.center(AppKit.center_class())
+        for name in [
+            c"NSWindowDidBecomeKeyNotification", c"NSWindowDidResizeNotification",
+            c"NSWindowDidEnterFullScreenNotification", c"NSWindowDidExitFullScreenNotification",
+        ] {
+            let event = AppKit.string(AppKit.string_class(), name)
+            AppKit.observe(center, observer, callback, event, .None)
         }
     }
     true

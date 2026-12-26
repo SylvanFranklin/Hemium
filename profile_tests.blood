@@ -55,6 +55,7 @@ test "first launch installs only enabled extensions and matching native hosts"
     }
 }
 
-test "AppKit observers register before the Chromium run loop" {
-    assert observe_windows()
+test "window hooks leave non-browser processes alone" {
+    assert !observe_windows()
+    assert !update_window(0)
 }

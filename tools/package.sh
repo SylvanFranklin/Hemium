@@ -26,11 +26,11 @@ test -s "$contents/Resources/app.icns"
 plutil -replace CrProductDirName -string Hemium "$contents/Info.plist"
 cp .build/libHemium.dylib "$contents/Frameworks/"
 rm "$executable"
-xcrun clang -std=c11 -O2 -Wall -Wextra -Werror -arch arm64 \
-    -mmacosx-version-min=15.0 -I.build native/main.c \
+xcrun clang -std=c11 -fobjc-arc -O2 -Wall -Wextra -Werror -arch arm64 \
+    -mmacosx-version-min=15.0 -I.build native/main.m \
     "$framework/Libraries/libaperitif.dylib" "$framework/Hemium Framework" \
     "$contents/Frameworks/libHemium.dylib" -Wl,-rpath,@executable_path/../Frameworks \
-    -o "$executable"
+    -framework Foundation -o "$executable"
 
 # Local ad-hoc signing, inside out. The renderer and GPU retain Chromium's
 # entitlements for JIT compilation. Only sign the isolated staging copy.
