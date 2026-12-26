@@ -1,0 +1,8 @@
+The original AppIcon.icon, including Assets/logo.svg, is from The Helium Authors.
+https://github.com/imputnet/helium-macos/tree/0.23.4.1/resources/assets
+Hemium changes the gradient in both macOS appearances. See ../LICENSE.
+
+The legacy PNG is the built-in imagegen recoloring of the 256px Helium 0.23.4.1
+app.icns representation, with this prompt.
+
+Please recolor the provided Helium macOS icon for Hemium. Keep exactly the original white six-armed asterisk, its facet shading, position, proportions, shape, and the original squircle silhouette and padding. Replace the blue gradient background with a dark crimson gradient, near-black garnet at the top #410418 and deep saturated crimson #AB153D at the bottom. Keep transparency outside the icon. No new text, details, or elements. Square macOS icon.

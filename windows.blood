@@ -1,0 +1,83 @@
+namespace hemium
+
+// All objects are borrowed for the duration of a synchronous AppKit notification.
+// No window, button, or view pointer is retained across callbacks.
+@repr(transparent)
+@derive(Copy)
+priv struct Object { priv raw: u64 }
+
+priv extern service AppKit {
+    @objc_class("NSNotificationCenter") fn center_class() -> objc.ObjcClass
+    @objc("defaultCenter") fn center(cls: objc.ObjcClass) -> Object
+    @objc_class("NSString") fn string_class() -> objc.ObjcClass
+    @objc("stringWithUTF8String:") fn string(cls: objc.ObjcClass, name: std.ffi.CStr) -> Object
+    @objc("addObserverForName:object:queue:usingBlock:")
+    fn observe(center: Object, name: Object, sender: Option<Object>, queue: Option<Object>,
+               callback: objc.ObjcBlock<fn(Object) -> ()>) -> Object
+    @objc_block("repeatable") fn block(f: Object -> ()) -> objc.ObjcBlock<fn(Object) -> ()>
+    @objc("object") fn sender(notification: Object) -> Object
+    @objc("isKindOfClass:") fn instance(obj: Object, cls: objc.ObjcClass) -> bool
+    @objc("styleMask") fn style(window: Object) -> u64
+    @objc("standardWindowButton:") fn button(window: Object, kind: u64) -> Object
+    @objc("isHidden") fn hidden(view: Object) -> bool
+    @objc("setHidden:") fn hide(view: Object, hidden: bool)
+    @objc("contentView") fn content(window: Object) -> Object
+    @objc("subviews") fn children(view: Object) -> Object
+    @objc("count") fn count(array: Object) -> u64
+    @objc("objectAtIndex:") fn at(array: Object, index: u64) -> Object
+}
+
+priv fn hide(view: Object) needs { AppKit } {
+    if view.raw != 0 && !AppKit.hidden(view) {
+        AppKit.hide(view, true)
+    }
+}
+
+// Helium creates a second group of controls hosted *inside* its full-screen
+// toolbar. Hide the individual buttons so the toolbar can still reveal itself.
+priv fn hide_hosted(view: Object, group: objc.ObjcClass) needs { AppKit } {
+    let children = AppKit.children(view)
+    let is_group = AppKit.instance(view, group)
+    for i in 0..AppKit.count(children) {
+        let child = AppKit.at(children, i)
+        if is_group { hide(child) } else { hide_hosted(child, group) }
+    }
+}
+
+priv fn update(window: Object) needs { AppKit, objc.Runtime } {
+    let .Some(browser) = objc.Runtime.get_class(c"BrowserNativeWidgetWindow") else { return }
+    if !AppKit.instance(window, browser) { return }
+    // NSWindowButton.closeButton, miniaturizeButton, zoomButton. Leave the
+    // style mask alone so standard actions, resizing and shortcuts still work.
+    for i in 0..3 {
+        hide(AppKit.button(window, i))
+    }
+    if (AppKit.style(window) & (1 << 14)) != 0 {
+        if objc.Runtime.get_class(c"HeliumFullscreenWindowControls") is .Some(group) {
+            hide_hosted(AppKit.content(window), group)
+        }
+    }
+}
+
+priv fn observe(name: std.ffi.CStr, callback: objc.ObjcBlock<fn(Object) -> ()>) needs { AppKit } {
+    let event = AppKit.string(AppKit.string_class(), name)
+    let _ = AppKit.observe(AppKit.center(AppKit.center_class()), event, .None, .None, callback)
+}
+
+@export("hemium_observe_windows")
+pub fn observe_windows() -> bool {
+    provide { AppKit, objc.BlockSys, objc.DarwinBlockRuntime, objc.Runtime, objc.DarwinAutoreleasePool } {
+        objc.with_autorelease_pool() {
+            // The center copies this block and owns the observers for the lifetime
+            // of the browser process. A nil queue runs inside the posting event.
+            let callback = AppKit.block() { note => update(AppKit.sender(note)) }
+            defer objc.block_release(move callback)
+            observe(c"NSWindowDidResizeNotification", callback)
+            observe(c"NSWindowDidUpdateNotification", callback)
+            observe(c"NSWindowDidBecomeKeyNotification", callback)
+            observe(c"NSWindowDidEnterFullScreenNotification", callback)
+            observe(c"NSWindowDidExitFullScreenNotification", callback)
+        }
+    }
+    true
+}

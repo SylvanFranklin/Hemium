@@ -1,0 +1,66 @@
+namespace hemium
+
+// Project selected UI preferences into a new profile. Never use the source
+// profile as a Chromium data directory or copy its sign-in and site data.
+priv fn selected(root: std.json.DocNode, keys: Vec<str>) -> std.json.Value {
+    let out = std.json.object()
+    for key in keys {
+        if root.get(key) is .Some(value) { out.push(key, value.to_value()) }
+    }
+    out.finish()
+}
+
+priv fn preferences(source: std.json.DocNode, installs: Vec<Install>) -> str fails { std.json.Bad } {
+    let prefs = std.json.object()
+    let helium = std.json.object()
+    helium.push("completed_onboarding", .Bool(true))
+    if source.get("helium") is .Some(h) {
+        if h.get("browser") is .Some(browser) {
+            helium.push("browser", browser.to_value())
+        }
+        if h.get("services") is .Some(services) {
+            helium.push("services", selected(services, [
+                "user_consented", "schema_version", "enabled", "browser_updates",
+                "ext_proxy", "bangs", "spellcheck_files", "ublock_assets", "web_push",
+            ]))
+        }
+    }
+    prefs.push("helium", helium.finish())
+    if source.get("browser") is .Some(browser) {
+        prefs.push("browser", selected(browser, [
+            "theme", "show_forward_button", "show_home_button",
+        ]))
+    }
+    if source.get("extensions") is .Some(ext) {
+        prefs.push("extensions", selected(ext, ["commands", "pinned_extensions", "pinned_by_default"]))
+    }
+    if source.get("bookmark_bar") is .Some(bar) {
+        prefs.push("bookmark_bar", selected(bar, [
+            "show_on_all_tabs", "visibility_state", "show_tab_groups",
+        ]))
+    }
+    if source.get("vertical_tabs") is .Some(tabs) {
+        prefs.push("vertical_tabs", selected(tabs, ["collapsed_state", "uncollapsed_width"]))
+    }
+    if source.get("tab_search") is .Some(search) {
+        prefs.push("tab_search", selected(search, ["pinned_to_tabstrip"]))
+    }
+    let hemium = std.json.object()
+    hemium.push("keyboard_only", .Bool(true))
+    if !installs.is_empty() {
+        hemium.push("initial_extensions", std.json.decode<std.json.Value>(std.json.encode(installs))?)
+    }
+    prefs.push("hemium", hemium.finish())
+    std.json.encode(prefs.finish())
+}
+
+priv fn profile_name(state: std.json.DocNode) -> str {
+    let .Some(profile) = state.get("profile") else { return "Default" }
+    let .Some(last) = profile.get("last_used") else { return "Default" }
+    let .Some(name) = last.as_str() else { return "Default" }
+    if !name.starts_with("Profile ") || name.len() <= 8 { return "Default" }
+    for i in 8..name.len() {
+        if name.byte(i) < '0' || name.byte(i) > '9' { return "Default" }
+    }
+    name
+}

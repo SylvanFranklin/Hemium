@@ -1,0 +1,17 @@
+Package {
+    name: "hemium"
+    version: "0.1.0"
+    toolchain: "0.0.22"
+    entry: "hemium.main"
+    deps: [Dep { name: "objc", source: .Blood, allow_ffi: true }]
+    ffi: Ffi {
+        symbols: [
+            "hemium_prepare", "hemium_observe_windows",
+            "NSNotificationCenter", "defaultCenter", "NSString", "stringWithUTF8String:",
+            "addObserverForName:object:queue:usingBlock:", "_Block_copy", "object",
+            "isKindOfClass:", "styleMask", "standardWindowButton:", "isHidden", "setHidden:",
+            "contentView", "subviews", "count", "objectAtIndex:"
+        ]
+        macos: Link { frameworks: ["AppKit"] }
+    }
+}

@@ -1,0 +1,60 @@
+namespace hemium
+
+test "extension paths stay within the selected package" {
+    let id = "abcdefghijklmnopabcdefghijklmnop"
+    assert extension_id(id)
+    assert !extension_id("abcdefghijklmnopabcdefghijklmnox")
+    assert !extension_id("abc")
+    let install = std.json.Doc.parse("{\"path\":\"$id/3.0_1\"}")?
+    assert extension_path("Root", id, install.root(), true) == .Some("Root/Extensions/$id/3.0_1")
+    let invalid = std.json.Doc.parse("{\"path\":\"$id/..\"}")?
+    assert extension_path("Root", id, invalid.root(), true).is_none()
+}
+
+test "first launch installs only enabled extensions and matching native hosts"
+{
+    provide { std.sys.MemFs } {
+        let id = "abcdefghijklmnopabcdefghijklmnop"
+        let ext = "/Source/Profile 2/Extensions/$id/1.0_0"
+        std.sys.Fs.make_dir_all("$ext/_metadata")?
+        std.sys.write_text("$ext/manifest.json", "{}")?
+        std.sys.write_text("$ext/_metadata/a", "ignored")?
+        std.sys.Fs.make_dir_all("/Source/NativeMessagingHosts")?
+        std.sys.write_text("/Source/NativeMessagingHosts/example.json",
+            "{\"allowed_origins\":[\"chrome-extension://$id/\"]}")?
+        std.sys.write_text("/Source/NativeMessagingHosts/unused.json", "{}")?
+        std.sys.write_text("/Source/Local State", "{\"profile\":{\"last_used\":\"Profile 2\"}}")?
+        std.sys.write_text("/Source/Profile 2/Secure Preferences", """
+            {"extensions":{"settings":{
+                "$id":{"location":1,"path":"$id/1.0_0","from_webstore":true,"disable_reasons":[]},
+                "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb":{"location":4,"path":"$ext","disable_reasons":[1]}
+            }}}
+            """)?
+        std.sys.write_text("/Source/Profile 2/Preferences", """
+            {"helium":{"browser":{"custom_accelerators":{"1":"Ctrl+Q"}}},
+             "browser":{"theme":{},"clear_data":true},"profile":{"email":"private"}}
+            """)?
+        assert seed("/Source", "/Target")?
+        assert std.sys.Fs.exists("/Target/NativeMessagingHosts/example.json")?
+        assert !std.sys.Fs.exists("/Target/NativeMessagingHosts/unused.json")?
+        assert std.sys.Fs.exists("/Target/Default/Hemium Extensions/$id/manifest.json")?
+        assert !std.sys.Fs.exists("/Target/Default/Hemium Extensions/$id/_metadata")?
+        assert !std.sys.Fs.exists("/Target/Default/Secure Preferences")?
+        let created = std.sys.Fs.read("/Target/Default/Preferences")?
+        let data = std.json.Cursor.new(created)
+        assert data.field("hemium")?.field("keyboard_only")?.as_bool()?
+        let requests = data.field("hemium")?.field("initial_extensions")?.decode<Vec<Install>>()?
+        assert requests.len() == 1
+        assert requests[0].id == id && requests[0].store
+        assert data.field("helium")?.field("browser")?.field("custom_accelerators")?.field("1")?.as_str()? == "Ctrl+Q"
+        assert data.opt_field("profile")?.is_none()
+        assert data.field("browser")?.opt_field("clear_data")?.is_none()
+        std.sys.write_text("/Target/Default/Preferences", "{}")?
+        assert !seed("/Source", "/Target")?
+        assert std.sys.Fs.read("/Target/Default/Preferences")? == std.bytes.of_str("{}")
+    }
+}
+
+test "AppKit observers register before the Chromium run loop" {
+    assert observe_windows()
+}

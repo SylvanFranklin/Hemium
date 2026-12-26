@@ -1,0 +1,14 @@
+namespace hemium
+
+// The standalone tool exercises the same importer used by the app. It never
+// overwrites an existing directory, even if an empty one is supplied.
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 3 || args[0] != "--seed" {
+            std.sys.Stdio.eprintln("Usage: hemium --seed HELIUM_DATA NEW_HEMIUM_DATA")
+            return 2
+        }
+        if initialize(args[1], args[2]) { 0 } else { 1 }
+    }
+}

@@ -1,0 +1,142 @@
+namespace hemium
+
+// Only identifiers and install options cross into the browser. Chromium
+// registers each extension through its normal installer and owns its state.
+@derive(std.Json, std.Eq)
+priv struct Install {
+    id: str
+    store: bool
+    files: bool
+    incognito: bool
+}
+
+priv fn extension_id(id: str) -> bool {
+    if id.len() != 32 { return false }
+    for i in 0..id.len() {
+        if id.byte(i) < 'a' || id.byte(i) > 'p' { return false }
+    }
+    true
+}
+
+priv fn enabled(item: std.json.DocNode) -> bool {
+    if item.get("disable_reasons") is .Some(reasons) {
+        if reasons.is_array() { return reasons.len() == 0 }
+        return reasons.as_u64() == .Some(0)
+    }
+    if item.get("state") is .Some(state) { return state.as_u64() == .Some(1) }
+    true
+}
+
+priv fn flag(item: std.json.DocNode, key: str) -> bool {
+    let .Some(value) = item.get(key) else { return false }
+    value.as_bool() == .Some(true)
+}
+
+priv fn extension_path(profile: str, id: str, item: std.json.DocNode, store: bool) -> Option<str> {
+    let .Some(value) = item.get("path") else { return .None }
+    let .Some(path) = value.as_str() else { return .None }
+    if !store {
+        if !path.starts_with("/") || path == "/" { return .None }
+        return .Some(path)
+    }
+    let parts = path.split("/")
+    if parts.len() != 2 || parts[0] != id { return .None }
+    let version = parts[1]
+    if version.is_empty() || version == "." || version == ".." { return .None }
+    .Some("$profile/Extensions/$path")
+}
+
+priv fn copy_tree(src: str, dest: str, settings: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Fs.lstat(src)?.kind != .Dir { fail std.sys.io(.Invalid, src) }
+    std.sys.Fs.make_dir_all(dest)?
+    for entry in std.sys.Fs.list(src)? {
+        let name = entry.name
+        if settings && (name == "LOCK" || name == "LOG" || name == "LOG.old") { continue }
+        if !settings && (name == "_metadata" || name == "Cached Theme.pak") { continue }
+        match entry.kind {
+            .Dir => copy_tree("$src/$name", "$dest/$name", settings)?
+            .File => { let _ = std.sys.Fs.copy_file("$src/$name", "$dest/$name")? }
+            _ => {}
+        }
+    }
+}
+
+// Preferences for the user's keyboard, appearance, and content-filtering
+// extensions. Other extensions (in particular vaults) start with fresh storage.
+priv fn copy_settings(src: str, dest: str, id: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let eligible: Vec<str> = [
+        "hfjbmagddngcpeloejdejnfgbamkjaeg", // Vimium C
+        "eimadpbcbfnmbkopoojfekhnkhdbieeh", // Dark Reader
+        "blockjmkbacgjkknlgpkjjiijinjdanf", // Helium's bundled uBlock Origin
+    ]
+    if !eligible.contains(id) { return }
+    for dir in ["Local Extension Settings", "Sync Extension Settings"] {
+        let folder = "$src/$dir/$id"
+        if std.sys.Fs.exists(folder)? {
+            copy_tree(folder, "$dest/$dir/$id", true)?
+        }
+    }
+}
+
+priv fn addons(src: str, dest: str, registry: std.json.DocNode) -> Vec<Install>
+    needs { std.sys.Fs } fails { std.sys.IoError } {
+    let installs: Vec<Install> = []
+    let .Some(ext) = registry.get("extensions") else { return installs }
+    let .Some(settings) = ext.get("settings") else { return installs }
+    let fields = settings.fields()
+    while fields.next(settings) is .Some(field) {
+        let id = field.key_str()
+        let item = field.value
+        if !extension_id(id) || !enabled(item) { continue }
+        let .Some(value) = item.get("location") else { continue }
+        let .Some(location) = value.as_u64() else { continue }
+        if location == 5 {
+            copy_settings(src, dest, id)?
+            continue
+        }
+        // The installer must never expand a deliberately limited site grant.
+        if flag(item, "withholding_permissions") { continue }
+        if location != 1 && location != 4 { continue }
+        let store = location == 1 && flag(item, "from_webstore")
+        let .Some(folder) = extension_path(src, id, item, location == 1) else { continue }
+        if !std.sys.Fs.exists("$folder/manifest.json")? { continue }
+        copy_tree(folder, "$dest/Hemium Extensions/$id", false)?
+        copy_settings(src, dest, id)?
+        installs.push(Install {
+            id,
+            store,
+            files: flag(item, "newAllowFileAccess"),
+            incognito: flag(item, "incognito"),
+        })
+    }
+    installs
+}
+
+priv fn host_for_import(doc: std.json.DocNode, installs: Vec<Install>) -> bool {
+    let .Some(allowed) = doc.get("allowed_origins") else { return false }
+    let origins = allowed.elems()
+    while origins.next(allowed) is .Some(origin) {
+        if origin.as_str() is .Some(url) {
+            for addon in installs {
+                if url == "chrome-extension://${addon.id}/" { return true }
+            }
+        }
+    }
+    false
+}
+
+priv fn copy_hosts(src: str, dest: str, installs: Vec<Install>) needs { std.sys.Fs }
+    fails { std.sys.IoError } {
+    let folder = "$src/NativeMessagingHosts"
+    if installs.is_empty() || !std.sys.Fs.exists(folder)? { return }
+    for file in std.sys.Fs.list(folder)? {
+        if file.kind != .File || !file.name.ends_with(".json") { continue }
+        let path = "$folder/${file.name}"
+        let data = std.sys.Fs.read(path)?
+        let .Ok(doc) = try std.json.Doc.parse_bytes(data) else { continue }
+        if host_for_import(doc.root(), installs) {
+            std.sys.Fs.make_dir_all("$dest/NativeMessagingHosts")?
+            std.sys.Fs.write("$dest/NativeMessagingHosts/${file.name}", data)?
+        }
+    }
+}

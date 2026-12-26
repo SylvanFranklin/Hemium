@@ -1,0 +1,68 @@
+namespace hemium
+
+priv fn read_object(path: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(path)? { return std.bytes.of_str("{}") }
+    std.sys.Fs.read(path)?
+}
+
+priv fn populate(src: str, staging: str) needs { std.sys.Fs }
+    fails { std.sys.IoError, std.json.Bad } {
+    let state_data = read_object("$src/Local State")?
+    let state = std.json.Doc.parse_bytes(state_data)?
+    let profile = "$src/${profile_name(state.root())}"
+    let prefs_data = read_object("$profile/Preferences")?
+    let prefs = std.json.Doc.parse_bytes(prefs_data)?
+    let secure_data = read_object("$profile/Secure Preferences")?
+    let secure = std.json.Doc.parse_bytes(secure_data)?
+    let dest = "$staging/Default"
+    std.sys.Fs.create_dir_mode(dest, 448)?
+    let registry = if secure.root().get("extensions").is_some() {
+        secure.root()
+    } else {
+        prefs.root()
+    }
+    let installs = addons(profile, dest, registry)?
+    copy_hosts(src, staging, installs)?
+    std.sys.write_text("$dest/Preferences", preferences(prefs.root(), installs)?)?
+    std.sys.write_text("$staging/First Run", "")?
+}
+
+// Chromium creates its own profile locks once it starts. Before that, serialize
+// first launches and publish a complete directory with a single rename.
+priv fn seed(src: str, dest: str) -> bool needs { std.sys.Fs }
+    fails { std.sys.IoError, std.json.Bad } {
+    if std.sys.Fs.exists(dest)? { return false }
+    std.sys.Fs.with_lock("$dest.init.lock", .Exclusive) {
+        if std.sys.Fs.exists(dest)? { return false }
+        let (pid, nonce) = std.sys.Fs.temp_seed(dest)
+        let staging = "$dest.init-$pid-$nonce"
+        std.sys.Fs.create_dir_mode(staging, 448)?
+        errdefer { let _ = try std.sys.Fs.remove_tree(staging) }
+        populate(src, staging)?
+        std.sys.Fs.rename(staging, dest)?
+        true
+    }?
+}
+
+priv fn initialize(src: str, dest: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+    let _ = seed(src, dest) catch {
+        std.sys.IoError { path, .. } => {
+            std.sys.Stdio.eprintln("Hemium could not initialize its profile at $path.")
+            return false
+        }
+        std.json.Bad { .. } => {
+            std.sys.Stdio.eprintln("Hemium found invalid JSON in the source profile.")
+            return false
+        }
+    }
+    true
+}
+
+@export("hemium_prepare")
+pub fn prepare() -> bool {
+    provide { std.sys.Host } {
+        let .Some(home) = std.sys.home_dir() else { return false }
+        let support = "$home/Library/Application Support"
+        initialize("$support/net.imput.helium", "$support/Hemium")
+    }
+}
