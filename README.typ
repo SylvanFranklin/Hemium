@@ -145,8 +145,9 @@ toolchains and object files. A first build can take several hours.
   )
 ]
 Run these commands in the repository root. Quit Hemium before replacing it. To resume an interrupted
-build, run `make app` again with the same `.build` directory. The build limits Siso to six jobs,
-Blink to one process per generator and linking to one concurrent task. Use `JOBS=3 make app` for a lighter build.
+build, run `make app` again with the same `.build` directory. Siso defaults to six jobs,
+with one linker and one process per Blink generator. `JOBS=7 make app` allows one extra job when
+the Blink files exist and macOS reports normal memory pressure.
 
 #heading[First launch]
 Hemium creates `~/Library/Application Support/Hemium` from selected settings in the last

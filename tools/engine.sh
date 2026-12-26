@@ -8,8 +8,8 @@ _root_dir="$workspace/helium-macos"
 # Keep the limits local to this build. JOBS=0 would request automatic sizing.
 jobs="${JOBS:-6}"
 case "$jobs" in
-    [1-6]) ;;
-    *) echo 'JOBS must be between 1 and 6 for a local Hemium build.' >&2; exit 2 ;;
+    [1-7]) ;;
+    *) echo 'JOBS must be between 1 and 7 for a local Hemium build.' >&2; exit 2 ;;
 esac
 export PYTHON_CPU_COUNT=2
 export PATH="$root/.build/venv/bin:$PATH"
@@ -60,6 +60,28 @@ if ! awk '/^pool build_toolchain_link_pool$/ {
     echo 'This local build requires a single link job.' >&2
     exit 1
 fi
+# A seventh job is opt-in for incremental builds. Keep clean builds at
+# six or fewer, even when requested, until all Blink bindings are on disk.
+if [ "$jobs" -eq 7 ]; then
+    if [ "$(sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null)" != 1 ] ||
+       ! python3 - "$_out_dir" <<'PY'
+from pathlib import Path
+import sys
+
+out = Path(sys.argv[1])
+prefix = "build phony/third_party/blink/renderer/bindings/generate_bindings_"
+with (out / "toolchain.ninja").open() as rules:
+    groups = [line.split(": phony ", 1)[1].split() for line in rules
+              if line.startswith(prefix) and ": phony gen/" in line]
+ready = len(groups) == 11 and all((out / path).is_file() for group in groups for path in group)
+sys.exit(0 if ready else 1)
+PY
+    then
+        echo 'Using six jobs until Blink is ready and memory pressure is normal.'
+        jobs=6
+    fi
+fi
+echo "Starting Siso with $jobs local jobs, single-process Blink and one linker."
 export SISO_PATH="$_siso_path"
 cd "$_src_dir"
 # With PYTHON_CPU_COUNT=2, autoninja discards a -j value larger than two.
