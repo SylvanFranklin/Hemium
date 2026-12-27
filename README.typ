@@ -59,8 +59,8 @@ yellow and green window controls stay hidden in both windowed and full-screen br
     keyboard("⌥⌘K"),
   )
   #v(3pt)
-  Use *View → Keyboard-Only Mode* to switch between a buttonless window and your usual
-  Helium controls. Hemium remembers the choice. Security warnings and permission requests remain visible.
+  Use *View → Keyboard-Only Mode* to restore the usual tab, toolbar and New Tab buttons.
+  Hemium remembers the choice. Security warnings and permission requests remain visible.
 ]
 
 #v(10pt)
@@ -126,7 +126,7 @@ yellow and green window controls stay hidden in both windowed and full-screen br
 
 #pagebreak()
 #header("macOS   /   Developer notes", "Build and install")
-Hemium is a local Apple silicon build of
+Hemium runs on Apple silicon with macOS 15 or newer. It builds on
 #link("https://github.com/imputnet/helium-macos/tree/b15ddb202e766a91063d7f1ea81e554bebc7225e")[Helium 0.23.4.1]
 with Chromium 159.0.8154.112. The Blood library prepares the profile, selects extensions and
 handles window changes. Chromium owns the tabs, address bar, renderer and extension runtime.
