@@ -188,13 +188,18 @@ async function verifyNewTab(browser) {
   }
 }
 
-async function verifyTabs(browser, origin, lastCount) {
+async function verifyTabs(browser, origin, first, lastCount) {
   const page = await browser.tab(origin + '/one');
   const count = () => page.evaluate('Number(document.documentElement.dataset.hemium)');
   const previous = await until('Content script did not execute', count);
   assert.equal(previous, lastCount + 1, 'Unexpected extension storage count after launch');
+  // The server reports whether the request already carried its preference,
+  // before the response has a chance to set it.
+  const remembered = () => page.evaluate('document.body.dataset.remembered === "true"');
+  assert.equal(await remembered(), !first, 'Unexpected first-party cookie state on launch');
   await page.send('Page.navigate', { url: origin + '/two' });
   await until('Second page did not load', async () => (await count()) === previous + 1);
+  assert.equal(await remembered(), true, 'First-party preference lost between pages');
   const history = await page.send('Page.getNavigationHistory');
   const firstPage = history.entries.find(item => item.url === origin + '/one');
   const secondPage = history.entries.find(item => item.url === origin + '/two');
@@ -270,7 +275,7 @@ async function verify(root, source, livePackages, origin) {
       assert.ok(pages.length >= 2);
       if (!first) assert.equal(pages.length, 2, 'Restart opened extra extension tabs');
       await verifyNewTab(browser);
-      if (!livePackages) lastCount = await verifyTabs(browser, origin, lastCount);
+      if (!livePackages) lastCount = await verifyTabs(browser, origin, first, lastCount);
     } finally {
       await browser.close();
     }
@@ -292,8 +297,13 @@ async function verify(root, source, livePackages, origin) {
 
 const root = await mkdtemp(join(tmpdir(), 'hemium-browser-'));
 const server = createServer((request, response) => {
-  response.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' });
-  response.end('<!doctype html><title>Hemium</title><p>Local tab test</p>');
+  const headers = { 'content-type': 'text/html', 'cache-control': 'no-store' };
+  const remembered = (request.headers.cookie ?? '').split(/;\s*/).includes('hemium_fixture=crimson');
+  if (request.url === '/one' && !remembered) {
+    headers['set-cookie'] = 'hemium_fixture=crimson; Path=/; Max-Age=3600; HttpOnly; SameSite=Lax';
+  }
+  response.writeHead(200, headers);
+  response.end(`<!doctype html><title>Hemium</title><body data-remembered="${remembered}"><p>Local tab test</p>`);
 });
 try {
   const livePackages = process.argv[2] === '--from-helium';

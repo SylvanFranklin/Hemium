@@ -152,7 +152,8 @@ the Blink files exist and macOS reports normal memory pressure.
 #heading[First launch]
 Hemium creates `~/Library/Application Support/Hemium` from selected settings in the last
 Helium profile. It keeps its own Keychain entry. Your original Helium profile stays in place.
-History, open tabs, cookies, passwords and vault contents are excluded.
+Automatic setup skips history, open tabs, cookies, passwords and vault contents.
+When a site asks you to sign in again, press #keyboard("⇧⌘E") and choose your password manager.
 
 The importer selects active store and unpacked extensions, the theme, matching native host
 registrations and settings for Vimium C, Dark Reader and uBlock Origin. It skips disabled
@@ -161,10 +162,11 @@ If the store cannot be reached, a local copy can be loaded without automatic sto
 Future changes in the two browsers are independent.
 
 #heading[Verify a build]
-With Node.js 22 or newer, run `make smoke` to exercise tab history, content scripts, storage
-and restart in a temporary profile. To check the active Helium packages, run
-`node tests/browser.mjs --from-helium`. This test can contact the extension store and
-launch the selected extensions. It removes its temporary profile when it finishes.
+With Node.js 22 or newer, run `make smoke` to check tab history and content scripts. The test
+restarts Hemium to verify that extension data and first-party cookies persist.
+
+Run `node tests/browser.mjs --from-helium` to check your active extensions. This can contact
+the extension store and launch the extensions. Both tests remove their temporary profiles.
 
 #heading[Maintenance]
 The app uses a local signature. It is not notarized and has no automatic browser updates.
