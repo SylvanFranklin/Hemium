@@ -32,12 +32,13 @@ void AperitifCheckInitialized(void) {
 
 int ChromeMain(int argc, char **argv) {
     assert(initialized);
-    assert(argc == 5);
+    assert(argc == 6);
     assert(!strcmp(argv[1], "--hide-window-buttons"));
-    assert(!strcmp(argv[2], "--user-data-dir=temporary profile"));
-    assert(!strcmp(argv[3], "--"));
-    assert(!strcmp(argv[4], "https://example.invalid/?a=1"));
-    assert(!argv[5]);
+    assert(!strcmp(argv[2], "--no-default-browser-check"));
+    assert(!strcmp(argv[3], "--user-data-dir=temporary profile"));
+    assert(!strcmp(argv[4], "--"));
+    assert(!strcmp(argv[5], "https://example.invalid/?a=1"));
+    assert(!argv[6]);
 
     @autoreleasepool {
         NSNotificationCenter *center = NSNotificationCenter.defaultCenter;

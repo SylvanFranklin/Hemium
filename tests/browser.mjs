@@ -40,7 +40,7 @@ class TestBrowser {
   constructor(directory, first, livePackages) {
     this.#process = spawn(executable, [
       '--user-data-dir=' + directory, '--use-mock-keychain', '--remote-debugging-pipe',
-      '--no-first-run', '--no-default-browser-check',
+      '--no-first-run',
       ...(!livePackages ? ['--disable-background-networking'] : []),
       ...(first ? ['--hemium-import'] : []), 'about:blank',
     ], { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });

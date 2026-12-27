@@ -48,12 +48,14 @@ int main(int argc, char **argv) {
 
     // Put the switch before any end-of-options delimiter or URLs supplied by
     // Launch Services. Helium uses it to reclaim the caption button bounds.
-    const int added = status == 1 ? 2 : 1;
+    const int added = status == 1 ? 3 : 2;
     char **args = calloc((size_t)argc + added + 1, sizeof(*args));
     if (!args) return EXIT_FAILURE;
     args[0] = argv[0];
     args[1] = "--hide-window-buttons";
-    if (status == 1) args[2] = "--hemium-import";
+    // Keep the current default browser and avoid a second-launch infobar.
+    args[2] = "--no-default-browser-check";
+    if (status == 1) args[3] = "--hemium-import";
     memcpy(args + 1 + added, argv + 1, (size_t)(argc - 1) * sizeof(*args));
     exit(ChromeMain(argc + added, args));
 }
