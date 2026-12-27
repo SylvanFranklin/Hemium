@@ -1,18 +1,20 @@
+<p align="center"><img src="assets/Hemium.png" width="96" alt="Hemium logo"></p>
+
 # Hemium
 
-A Helium fork for Apple silicon Macs running macOS 15 or later. Blood handles profile setup, extension selection and window controls. Chromium renders pages.
+A keyboard-first [Helium](https://github.com/imputnet/helium) fork for Apple silicon Macs running macOS 15+. Press **⌥⌘K** to toggle Keyboard-Only Mode.
 
-Press **⌥⌘K** to toggle Keyboard-Only Mode or use **View → Keyboard-Only Mode**.
+![Hemium vs Helium in milliseconds. Ready 219 vs 233, first page 276 vs 284, reload 29.4 vs 28.8, layout 279 vs 284, HTML 111.0 vs 111.2, JavaScript 466.9 vs 467.7.](assets/performance.png)
+![Hemium vs Helium in MiB. Memory 644 vs 664, app size 328.1 vs 327.8.](assets/footprint.png)
 
-## Build and install
+[Benchmark](tests/performance.mjs) · [Results](tests/performance.json)
 
-Install Blood 0.0.22, Xcode with Metal, Python 3.13, GNU coreutils, wget and zstd. The first Chromium build can take several hours.
+## Install
+
+Requires Blood 0.0.22, Xcode with Metal, Python 3.13, GNU coreutils, wget and zstd. The first build takes several hours.
 
 ```sh
-make check test
-make install
+make check test install
 ```
 
-Open `~/Applications/Hemium.app`. Hemium copies selected Helium settings and extensions into a separate profile. History, cookies and passwords stay in Helium.
-
-The app is locally signed and has no automatic updates.
+Open `~/Applications/Hemium.app`. Hemium imports selected Helium settings and extensions into a separate profile. History, cookies and passwords stay in Helium. The app is locally signed. Updates are manual.
