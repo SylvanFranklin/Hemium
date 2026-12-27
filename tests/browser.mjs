@@ -1,134 +1,18 @@
 // End-to-end test of the packaged app. Only disposable profiles get a private
 // DevTools pipe and a mock keychain. The installed app has neither test flag.
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
+import { TestBrowser, until } from './client.mjs';
 
 const executable = resolve('.build/Hemium.app/Contents/MacOS/Hemium');
 const importer = resolve('.build/hemium');
 const readJson = async file => JSON.parse(await readFile(file, 'utf8'));
 const writeJson = (file, obj) => writeFile(file, JSON.stringify(obj));
-
-async function until(message, check, timeout = 20_000) {
-  const deadline = Date.now() + timeout;
-  let error;
-  do {
-    try {
-      const result = await check();
-      if (result) return result;
-    } catch (e) {
-      error = e;
-    }
-    await delay(150);
-  } while (Date.now() < deadline);
-  throw new Error(message, { cause: error });
-}
-
-class TestBrowser {
-  #process;
-  #exit;
-  #nextId = 1;
-  #pending = new Map();
-  #diagnostics = '';
-  #failure;
-
-  constructor(directory, first, livePackages) {
-    this.#process = spawn(executable, [
-      '--user-data-dir=' + directory, '--use-mock-keychain', '--remote-debugging-pipe',
-      '--no-first-run',
-      ...(!livePackages ? ['--disable-background-networking'] : []),
-      ...(first ? ['--hemium-import'] : []), 'about:blank',
-    ], { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
-    this.#exit = new Promise(resolve => {
-      this.#process.once('close', (code, signal) => resolve({ code, signal }));
-    });
-    this.#process.stderr.setEncoding('utf8').on('data', chunk => {
-      this.#diagnostics = (this.#diagnostics + chunk).slice(-2048);
-    });
-    let buffer = '';
-    this.#process.stdio[4].setEncoding('utf8').on('data', chunk => {
-      buffer += chunk;
-      for (let end; (end = buffer.indexOf('\0')) !== -1;) {
-        const message = JSON.parse(buffer.slice(0, end));
-        buffer = buffer.slice(end + 1);
-        const task = this.#pending.get(message.id);
-        if (task) {
-          if (message.error) task.reject(new Error(message.error.message));
-          else task.resolve(message.result);
-        }
-      }
-    });
-    const fail = error => {
-      this.#failure ??= error;
-      for (const pending of this.#pending.values()) pending.reject(error);
-    };
-    this.#process.once('error', fail);
-    this.#process.stdio[3].on('error', fail);
-    this.#process.once('exit', (code, signal) => {
-      fail(new Error(`Browser exited (${code ?? signal})\n${this.#diagnostics}`));
-    });
-  }
-
-  async call(method, params = {}, sessionId) {
-    if (this.#failure) throw this.#failure;
-    assert.equal(this.#process.exitCode, null, this.#diagnostics);
-    const id = this.#nextId++;
-    const pending = Promise.withResolvers();
-    this.#pending.set(id, pending);
-    const timer = setTimeout(() => pending.reject(new Error(`${method} timed out`)), 20_000);
-    try {
-      this.#process.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + '\0');
-      return await pending.promise;
-    } finally {
-      clearTimeout(timer);
-      this.#pending.delete(id);
-    }
-  }
-
-  async tab(url) {
-    const { targetId } = await this.call('Target.createTarget', { url: 'about:blank' });
-    const { sessionId } = await this.call('Target.attachToTarget', { targetId, flatten: true });
-    const send = (method, params) => this.call(method, params, sessionId);
-    const evaluate = async expression => {
-      const { result, exceptionDetails } = await send('Runtime.evaluate', {
-        expression, awaitPromise: true, returnByValue: true,
-      });
-      if (exceptionDetails) throw new Error(exceptionDetails.exception?.description || exceptionDetails.text);
-      return result.value;
-    };
-    const navigation = await send('Page.navigate', { url });
-    assert.ok(!navigation.errorText, navigation.errorText);
-    return { targetId, send, evaluate };
-  }
-
-  async closeTab({ targetId }) {
-    const { success } = await this.call('Target.closeTarget', { targetId });
-    assert.equal(success, true);
-    // The protocol acknowledges the request before the tab is destroyed.
-    await until('Tab did not close', async () =>
-      !(await this.call('Target.getTargets')).targetInfos.some(t => t.targetId === targetId));
-  }
-
-  async close() {
-    const timer = setTimeout(() => this.#process.kill('SIGTERM'), 10_000);
-    const escalated = setTimeout(() => this.#process.kill('SIGKILL'), 20_000);
-    try {
-      if (this.#process.exitCode === null && !this.#process.signalCode) {
-        await this.call('Browser.close').catch(() => {});
-      }
-      const { code, signal } = await this.#exit;
-      assert.equal(code, 0, `Browser exited (${code ?? signal})\n${this.#diagnostics}`);
-    } finally {
-      clearTimeout(timer);
-      clearTimeout(escalated);
-    }
-  }
-}
 
 const fixtureId = 'abcdefghijklmnopabcdefghijklmnop';
 const fixtureName = 'Hemium test extension';
@@ -250,7 +134,7 @@ async function verify(root, source, livePackages, origin) {
   let original;
   let lastCount = 0;
   for (const first of [true, false]) {
-    const browser = new TestBrowser(directory, first, livePackages);
+    const browser = new TestBrowser(executable, directory, { first, livePackages });
     try {
       const version = await browser.call('Browser.getVersion');
       assert.match(version.product, /159\.0\.8154\.112/);

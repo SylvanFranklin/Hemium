@@ -36,11 +36,12 @@ while read -r icon target; do
     esac
 done < "$_main_repo/resources/helium_resources.txt"
 
-# Use a monolithic release framework. Avoid LTO, debug symbols, and remote
-# builds so a clean Chromium build fits on a single developer laptop.
+# Use Chromium's ARM64 profile and ThinLTO for the release framework.
+# Precompile WebUI scripts against the matching V8 snapshot on macOS.
 mkdir -p "$_out_dir"
 {
-    sed -e 's/^symbol_level=1$/symbol_level=0/' "$_main_repo/flags.gn"
+    sed -e 's/^symbol_level=1$/symbol_level=0/' \
+        -e 's/^enable_webui_generate_code_cache=false$/enable_webui_generate_code_cache=true/' "$_main_repo/flags.gn"
     cat "$_root_dir/flags.macos.gn"
     cat "$root/tools/args.gn"
 } >"$workspace/args.gn"

@@ -22,6 +22,7 @@ test -f "$framework/Hemium Framework"
 test -f "$framework/Libraries/libaperitif.dylib"
 test -s "$contents/Resources/Assets.car"
 test -s "$contents/Resources/app.icns"
+test -s "$framework/Resources/webui_code_cache.arm64.pak"
 # Set the data directory explicitly for Launch Services and helper processes.
 plutil -replace CrProductDirName -string Hemium "$contents/Info.plist"
 # The Blood runtime and the outer executable both target macOS 15.

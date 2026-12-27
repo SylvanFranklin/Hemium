@@ -38,6 +38,9 @@ priv fn populate(src: str, staging: str) needs { std.sys.Fs }
 // browser profile. Never merge settings into any other existing directory.
 priv fn only_crashpad(dest: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
     if std.sys.Fs.lstat(dest)?.kind != .Dir { return false }
+    // An established profile can contain hundreds of entries. Skip the
+    // directory scan on relaunch, retaining the exact check before import.
+    if std.sys.Fs.exists("$dest/Default")? { return false }
     let entries = std.sys.Fs.list(dest)?
     entries.len() == 1 && entries[0].name == "Crashpad" && entries[0].kind == .Dir
 }

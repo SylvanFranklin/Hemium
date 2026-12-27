@@ -1,0 +1,16 @@
+--- a/build/toolchain/concurrent_links.gni
++++ b/build/toolchain/concurrent_links.gni
+@@ -160,6 +160,13 @@
+   concurrent_links = _command_dict.primary_pool_size
+   concurrent_links_logs = _command_dict.explanation
+ 
++  # ThinLTO requires automatic pool sizing. Cap the result for local
++  # Hemium builds since each link runs multiple backend workers.
++  if (is_mac && use_thin_lto && concurrent_links > 1) {
++    concurrent_links_logs += [ "Capped at 1 for local Hemium builds" ]
++    concurrent_links = 1
++  }
++
+   # Mold can run out of file descriptors, so use an absolute cap to try
+   # and mitigate this type of failure.
+   if (use_mold && concurrent_links > 6) {
